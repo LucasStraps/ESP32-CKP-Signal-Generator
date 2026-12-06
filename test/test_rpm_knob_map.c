@@ -150,5 +150,6 @@ int main(void)
     RUN_TEST(test_leaving_stopped_needs_a_reading_clearly_above_the_zone);
     RUN_TEST(test_readings_outside_the_adc_range_are_clamped);
     RUN_TEST(test_maximum_rpm_follows_the_configuration);
+    RUN_TEST(test_rpm_never_exceeds_a_maximum_that_is_not_a_multiple_of_10);
     return TEST_SUMMARY();
 }
