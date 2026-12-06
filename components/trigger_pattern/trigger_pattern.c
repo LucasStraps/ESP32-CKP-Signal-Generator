@@ -2,14 +2,72 @@
 
 trigger_pattern_error_t trigger_pattern_validate(const trigger_pattern_t *pattern)
 {
-    (void)pattern;
+    const int n = pattern->total_teeth;
+    if (n < 1 || n > TRIGGER_PATTERN_MAX_TOTAL_TEETH) {
+        return TRIGGER_PATTERN_ERR_TOTAL_TEETH;
+    }
+    if (pattern->missing_teeth < 0 || pattern->missing_teeth >= n) {
+        return TRIGGER_PATTERN_ERR_MISSING_TEETH;
+    }
+
+    const int count = pattern->cmp_edge_count;
+    if (count > TRIGGER_PATTERN_MAX_CMP_EDGES) {
+        return TRIGGER_PATTERN_ERR_TOO_MANY_CMP_EDGES;
+    }
+    /* The list is the leading non-zero entries; anything after the first zero
+     * must be zero too (unused slots of a v1-style initialiser). */
+    int listed = 0;
+    while (listed < TRIGGER_PATTERN_MAX_CMP_EDGES &&
+           pattern->cmp_edges[listed] != 0) {
+        listed++;
+    }
+    for (int i = listed; i < TRIGGER_PATTERN_MAX_CMP_EDGES; i++) {
+        if (pattern->cmp_edges[i] != 0) {
+            return TRIGGER_PATTERN_ERR_CMP_EDGE_COUNT;
+        }
+    }
+    if (count != listed) {
+        return TRIGGER_PATTERN_ERR_CMP_EDGE_COUNT;
+    }
+    if (count % 2 != 0) {
+        return TRIGGER_PATTERN_ERR_ODD_CMP_EDGE_COUNT;
+    }
+    for (int i = 0; i < count; i++) {
+        if (pattern->cmp_edges[i] < 1 || pattern->cmp_edges[i] > 2 * n) {
+            return TRIGGER_PATTERN_ERR_CMP_EDGE_OUT_OF_RANGE;
+        }
+    }
+    for (int i = 0; i < count; i++) {
+        for (int j = i + 1; j < count; j++) {
+            if (pattern->cmp_edges[i] == pattern->cmp_edges[j]) {
+                return TRIGGER_PATTERN_ERR_CMP_EDGE_REPEATED;
+            }
+        }
+    }
     return TRIGGER_PATTERN_OK;
 }
 
 const char *trigger_pattern_error_message(trigger_pattern_error_t error)
 {
-    (void)error;
-    return "";
+    switch (error) {
+    case TRIGGER_PATTERN_OK:
+        return "ok";
+    case TRIGGER_PATTERN_ERR_TOTAL_TEETH:
+        return "total teeth must be 1..250";
+    case TRIGGER_PATTERN_ERR_MISSING_TEETH:
+        return "missing teeth must be 0..total teeth - 1";
+    case TRIGGER_PATTERN_ERR_TOO_MANY_CMP_EDGES:
+        return "more than 16 CMP edges";
+    case TRIGGER_PATTERN_ERR_CMP_EDGE_COUNT:
+        return "CMP edge count does not match the CMP edge list";
+    case TRIGGER_PATTERN_ERR_ODD_CMP_EDGE_COUNT:
+        return "CMP edge count must be even";
+    case TRIGGER_PATTERN_ERR_CMP_EDGE_OUT_OF_RANGE:
+        return "CMP edge outside tooth positions 1..2N";
+    case TRIGGER_PATTERN_ERR_CMP_EDGE_REPEATED:
+        return "CMP edge repeated";
+    }
+    return "unknown trigger pattern error";
 }
 
 uint32_t trigger_pattern_step_period_ticks(const trigger_pattern_t *pattern,
