@@ -110,11 +110,12 @@ These are the firmware defaults; every one can be changed in
 | LCD SDA | 21 | I2C backpack at address 0x27 |
 | LCD SCL | 22 | |
 
-> **Button wiring note.** The schematic (rev 1.1) draws SW_Up on GPIO 18,
-> SW_Down on GPIO 19 and SW_Confirm on GPIO 23, while the firmware defaults
-> (unchanged from v1) are up 23, down 18, confirm 19. If you build from the
-> schematic, either wire the buttons to the defaults above or set the three
-> button GPIOs in menuconfig to match your board.
+> **Button wiring note.** The button defaults keep the v1 firmware's wiring
+> (up 23, down 18, confirm 19), which is how the reference unit is built. The
+> schematic (rev 1.1) labels the buttons differently (SW_Up on GPIO 18,
+> SW_Down on GPIO 19, SW_Confirm on GPIO 23). If you build from the schematic,
+> either wire the buttons to the defaults above or set the three button GPIOs
+> in menuconfig to match your board.
 
 ## Getting the firmware onto the board
 

@@ -44,7 +44,9 @@ menu "CKP Signal Generator"
         help
             GPIO of the Operator panel's up button, wired to ground. The
             internal pull-up is used, so GPIOs 34..39 (no pull-ups) are not
-            allowed. The default matches the published schematic.
+            allowed. The default is the
+            v1 firmware's wiring, which differs from the schematic (rev 1.1);
+            see the README's button wiring note.
 
     config BUTTON_DOWN_GPIO
         int "Down button GPIO"
@@ -52,7 +54,9 @@ menu "CKP Signal Generator"
         default 18
         help
             GPIO of the Operator panel's down button, wired to ground.
-            The default matches the published schematic.
+            The default is the
+            v1 firmware's wiring, which differs from the schematic (rev 1.1);
+            see the README's button wiring note.
 
     config BUTTON_CONFIRM_GPIO
         int "Confirm button GPIO"
@@ -60,7 +64,9 @@ menu "CKP Signal Generator"
         default 19
         help
             GPIO of the Operator panel's confirm button, wired to ground.
-            The default matches the published schematic.
+            The default is the
+            v1 firmware's wiring, which differs from the schematic (rev 1.1);
+            see the README's button wiring note.
 
     config LCD_SDA_GPIO
         int "LCD I2C SDA GPIO"
