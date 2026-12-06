@@ -29,3 +29,6 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py set-target esp32
           idf.py build
+      - name: Check merged binary
+        shell: bash
+        run: bash tools/check-merged-binary.sh build/merged/firmware.bin
