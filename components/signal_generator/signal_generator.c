@@ -7,6 +7,7 @@
 #include "driver/gptimer.h"
 #include "esp_attr.h"
 #include "esp_check.h"
+#include "esp_cpu.h"
 #include "esp_log.h"
 #include "soc/gpio_reg.h"
 #include "soc/soc.h"
@@ -30,6 +31,7 @@ static const char *TAG = "signal_generator";
 #define PATTERN_NAME_MAX 32
 
 static gptimer_handle_t s_timer;
+static int s_timer_core; /* core the alarm interrupt is allocated on */
 static bool s_running;
 
 /* Copy of the running trigger pattern, for the RPM limit and the logs. Its
@@ -45,9 +47,14 @@ static uint32_t s_rpm;
 static uint32_t s_output_mask;
 static uint32_t s_step_outputs[4];
 
-/* Read by the alarm interrupt. Steps and step count only change while the
- * timer is stopped; the step period is one word, written atomically, and
- * 0 means Stopped. */
+/* Read by the alarm interrupt. Steps, step count and next step only change
+ * in signal_generator_start(), after gptimer_stop() has returned. That is
+ * safe because the alarm interrupt is allocated on the core of the task that
+ * called signal_generator_init(), and start and stop refuse to run on any
+ * other core (see s_timer_core): an interrupt cannot run while the task does,
+ * and one latched before the stop runs as soon as gptimer_stop() leaves its
+ * critical section, before gptimer_stop() returns. The step period is one
+ * word, written atomically, and 0 means Stopped. */
 static uint8_t s_steps[TRIGGER_PATTERN_MAX_STEPS];
 static int s_step_count;
 static int s_next_step;
@@ -109,6 +116,12 @@ static uint32_t step_period_ticks(const trigger_pattern_t *pattern, uint32_t rpm
     return trigger_pattern_step_period_ticks(pattern, rpm, SIGNAL_GENERATOR_TICK_HZ);
 }
 
+/* Start and stop touch what the alarm interrupt reads; see s_steps. */
+static bool on_timer_core(void)
+{
+    return esp_cpu_get_core_id() == s_timer_core;
+}
+
 esp_err_t signal_generator_init(int ckp_gpio, int cmp_gpio)
 {
     ESP_RETURN_ON_FALSE(s_timer == NULL, ESP_ERR_INVALID_STATE, TAG,
@@ -150,18 +163,24 @@ esp_err_t signal_generator_init(int ckp_gpio, int cmp_gpio)
     };
     ESP_RETURN_ON_ERROR(gptimer_new_timer(&timer_config, &s_timer), TAG,
                         "GPTimer create failed");
+    /* The alarm interrupt is allocated on this core when the callbacks are
+     * registered; start and stop must run here too (see s_steps). */
+    s_timer_core = esp_cpu_get_core_id();
     const gptimer_event_callbacks_t callbacks = {.on_alarm = on_alarm};
     ESP_RETURN_ON_ERROR(gptimer_register_event_callbacks(s_timer, &callbacks, NULL),
                         TAG, "GPTimer callback failed");
     ESP_RETURN_ON_ERROR(gptimer_enable(s_timer), TAG, "GPTimer enable failed");
 
-    ESP_LOGI(TAG, "CKP on GPIO %d, CMP on GPIO %d", ckp_gpio, cmp_gpio);
+    ESP_LOGI(TAG, "CKP on GPIO %d, CMP on GPIO %d, alarm interrupt on core %d",
+             ckp_gpio, cmp_gpio, s_timer_core);
     return ESP_OK;
 }
 
 esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
 {
     ESP_RETURN_ON_FALSE(s_timer != NULL, ESP_ERR_INVALID_STATE, TAG, "not initialised");
+    ESP_RETURN_ON_FALSE(on_timer_core(), ESP_ERR_INVALID_STATE, TAG,
+                        "must run on core %d, like signal_generator_init()", s_timer_core);
     ESP_RETURN_ON_FALSE(pattern != NULL, ESP_ERR_INVALID_ARG, TAG, "no trigger pattern");
 
     if (s_running) {
@@ -213,6 +232,8 @@ esp_err_t signal_generator_set_rpm(uint32_t rpm)
 esp_err_t signal_generator_stop(void)
 {
     ESP_RETURN_ON_FALSE(s_timer != NULL, ESP_ERR_INVALID_STATE, TAG, "not initialised");
+    ESP_RETURN_ON_FALSE(on_timer_core(), ESP_ERR_INVALID_STATE, TAG,
+                        "must run on core %d, like signal_generator_init()", s_timer_core);
     if (s_running) {
         ESP_RETURN_ON_ERROR(gptimer_stop(s_timer), TAG, "GPTimer stop failed");
         s_running = false;

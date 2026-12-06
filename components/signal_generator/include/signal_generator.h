@@ -10,7 +10,9 @@
  * and CMP at its last level, and a non-zero RPM resumes from that step.
  * RPMs whose step would be shorter than 20 us are clamped and logged.
  *
- * Call from one task only; not thread-safe.
+ * Call from one task only, the one that called signal_generator_init(): the
+ * alarm interrupt runs on that task's core, and start and stop refuse to run
+ * on another core. Not thread-safe.
  */
 #ifndef SIGNAL_GENERATOR_H
 #define SIGNAL_GENERATOR_H

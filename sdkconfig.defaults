@@ -12,3 +12,8 @@ CONFIG_ESP_TASK_WDT_EN=y
 CONFIG_ESP_TASK_WDT_INIT=y
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y
+
+# The main task runs the operator flow and drives the signal generator; it
+# stays on CPU0 so its core matches the GPTimer alarm interrupt's (allocated
+# from that task) and start/stop never race the interrupt.
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU0=y
