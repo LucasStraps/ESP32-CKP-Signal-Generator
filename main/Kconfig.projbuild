@@ -18,4 +18,23 @@ menu "CKP Signal Generator"
             below 32 and different from the CKP GPIO.
             The default matches the published schematic.
 
+    config RPM_KNOB_ADC2_CHANNEL
+        int "RPM knob ADC2 channel"
+        range 0 9
+        default 0
+        help
+            ADC2 channel the RPM knob (potentiometer) is wired to. On the
+            ESP32, ADC2 channel 0 is GPIO 4, as in the published schematic.
+            ADC2 only works while Wi-Fi is off, which this firmware never
+            turns on.
+
+    config MAX_RPM
+        int "Maximum RPM"
+        range 100 25000
+        default 10000
+        help
+            Engine speed at full RPM knob travel. The bottom ~2% of the
+            travel is Stopped. RPMs whose half-tooth step would be under
+            20 us (e.g. above 25 000 rpm with 60 teeth) are clamped.
+
 endmenu
