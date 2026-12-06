@@ -1,5 +1,7 @@
 /*
- * Operator panel: the 16x2 LCD and the up, down and confirm buttons.
+ * Operator panel module: owns the 16x2 LCD and the up, down and confirm
+ * buttons of the Operator panel. The Operator panel's RPM knob is in
+ * components/rpm_knob.
  *
  * Owns the screen layouts and the buttons. Buttons are wired to ground with
  * the internal pull-ups enabled, read every 10 ms and debounced (a press
