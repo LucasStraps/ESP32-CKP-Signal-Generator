@@ -1,0 +1,21 @@
+menu "CKP Signal Generator"
+
+    config CKP_GPIO
+        int "CKP output GPIO"
+        range 0 31
+        default 27
+        help
+            GPIO that outputs the CKP signal. Must be an output-capable GPIO
+            below 32 so CKP and CMP change in the same register write.
+            The default matches the published schematic.
+
+    config CMP_GPIO
+        int "CMP output GPIO"
+        range 0 31
+        default 25
+        help
+            GPIO that outputs the CMP signal. Must be an output-capable GPIO
+            below 32 and different from the CKP GPIO.
+            The default matches the published schematic.
+
+endmenu

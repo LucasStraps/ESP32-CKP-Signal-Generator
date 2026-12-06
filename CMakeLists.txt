@@ -1,9 +1,5 @@
-# For more information about build system see
-# https://docs.espressif.com/projects/esp-idf/en/latest/api-guides/build-system.html
-# The following five lines of boilerplate have to be in your project's
-# CMakeLists in this exact order for cmake to work correctly
-cmake_minimum_required(VERSION 3.5)
+# ESP-IDF project. Components in components/ are picked up automatically.
+cmake_minimum_required(VERSION 3.16)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(ESP32-CKP-Signal-Generator)
-set(EXTRA_COMPONENT_DIRS components)

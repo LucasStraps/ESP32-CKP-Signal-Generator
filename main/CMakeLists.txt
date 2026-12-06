@@ -1,3 +1,2 @@
-idf_component_register(SRCS "menu.c" "main.c"
-                    PRIV_REQUIRES driver esp_adc
-                    INCLUDE_DIRS "")
+idf_component_register(SRCS "main.c"
+                       PRIV_REQUIRES trigger_pattern signal_generator)

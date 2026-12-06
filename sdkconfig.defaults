@@ -1,0 +1,14 @@
+# Project defaults, applied when sdkconfig is first generated.
+CONFIG_IDF_TARGET="esp32"
+
+# Signal generator: GPTimer interrupt handler and the control functions it
+# calls (gptimer_set_alarm_action) run from IRAM, so flash operations never
+# stall a tooth.
+CONFIG_GPTIMER_ISR_HANDLER_IN_IRAM=y
+CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
+
+# The task watchdog stays enabled and watches both idle tasks.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y
