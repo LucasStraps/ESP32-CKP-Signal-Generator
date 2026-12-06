@@ -37,4 +37,53 @@ menu "CKP Signal Generator"
             travel is Stopped. RPMs whose half-tooth step would be under
             20 us (e.g. above 25 000 rpm with 60 teeth) are clamped.
 
+    config BUTTON_UP_GPIO
+        int "Up button GPIO"
+        range 0 33
+        default 23
+        help
+            GPIO of the Operator panel's up button, wired to ground. The
+            internal pull-up is used, so GPIOs 34..39 (no pull-ups) are not
+            allowed. The default matches the published schematic.
+
+    config BUTTON_DOWN_GPIO
+        int "Down button GPIO"
+        range 0 33
+        default 18
+        help
+            GPIO of the Operator panel's down button, wired to ground.
+            The default matches the published schematic.
+
+    config BUTTON_CONFIRM_GPIO
+        int "Confirm button GPIO"
+        range 0 33
+        default 19
+        help
+            GPIO of the Operator panel's confirm button, wired to ground.
+            The default matches the published schematic.
+
+    config LCD_SDA_GPIO
+        int "LCD I2C SDA GPIO"
+        range 0 33
+        default 21
+        help
+            SDA line of the LCD's I2C backpack.
+            The default matches the published schematic.
+
+    config LCD_SCL_GPIO
+        int "LCD I2C SCL GPIO"
+        range 0 33
+        default 22
+        help
+            SCL line of the LCD's I2C backpack.
+            The default matches the published schematic.
+
+    config LCD_I2C_ADDRESS
+        hex "LCD I2C address"
+        range 0x08 0x77
+        default 0x27
+        help
+            7-bit I2C address of the LCD's PCF8574 backpack. 0x27 is the
+            most common; backpacks with a PCF8574A usually answer at 0x3F.
+
 endmenu
