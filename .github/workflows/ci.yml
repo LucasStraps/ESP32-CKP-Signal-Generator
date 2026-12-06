@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pc-tests:
+    name: PC tests (trigger pattern module)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S test -B build/test -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build/test
+      - name: Run tests
+        run: ctest --test-dir build/test --output-on-failure
