@@ -11,6 +11,7 @@ set(TRIGGER_PATTERN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../components/trigger_patter
 add_executable(trigger_pattern_tests
     test_trigger_pattern.c
     ${TRIGGER_PATTERN_DIR}/trigger_pattern.c
+    ${TRIGGER_PATTERN_DIR}/trigger_pattern_catalogue.c
 )
 target_include_directories(trigger_pattern_tests PRIVATE ${TRIGGER_PATTERN_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
