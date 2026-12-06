@@ -72,15 +72,42 @@ const char *trigger_pattern_error_message(trigger_pattern_error_t error)
 
 int trigger_pattern_step_count(const trigger_pattern_t *pattern)
 {
-    (void)pattern;
+    return 4 * pattern->total_teeth;
+}
+
+static int is_cmp_edge(const trigger_pattern_t *pattern, int tooth_position)
+{
+    for (int i = 0; i < pattern->cmp_edge_count; i++) {
+        if (pattern->cmp_edges[i] == tooth_position) {
+            return 1;
+        }
+    }
     return 0;
 }
 
 trigger_pattern_error_t trigger_pattern_build_steps(const trigger_pattern_t *pattern,
                                                     uint8_t *steps)
 {
-    (void)pattern;
-    (void)steps;
+    trigger_pattern_error_t error = trigger_pattern_validate(pattern);
+    if (error != TRIGGER_PATTERN_OK) {
+        return error;
+    }
+
+    const int n = pattern->total_teeth;
+    const int real_teeth = n - pattern->missing_teeth;
+    uint8_t cmp = 0;
+
+    for (int position = 1; position <= 2 * n; position++) {
+        if (is_cmp_edge(pattern, position)) {
+            cmp ^= TRIGGER_STEP_CMP;
+        }
+        /* Position within its revolution, 1..N; the gap is the last M. */
+        const int in_revolution = (position - 1) % n + 1;
+        const uint8_t ckp = in_revolution <= real_teeth ? TRIGGER_STEP_CKP : 0;
+
+        steps[2 * (position - 1)] = (uint8_t)(ckp | cmp);
+        steps[2 * (position - 1) + 1] = cmp;
+    }
     return TRIGGER_PATTERN_OK;
 }
 
