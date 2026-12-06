@@ -189,6 +189,128 @@ static void test_invalid_pattern_builds_no_steps(void)
     }
 }
 
+/* ---- Equivalence with v1 ------------------------------------------------ */
+
+/*
+ * v1's generateSignal() loop (main/main.c), re-implemented with its GPIO
+ * writes and busy-wait delays replaced by an event recorder. The recorder
+ * samples both output levels once per half tooth period of delay, which
+ * gives v1's waveform in the same step layout as the step table.
+ */
+#define V1_CKP_GPIO 27
+#define V1_CMP_GPIO 25
+#define V1_ENGINE_CYCLES 2
+
+static struct {
+    int ckp;
+    int cmp;
+    uint8_t samples[V1_ENGINE_CYCLES * TRIGGER_PATTERN_MAX_STEPS];
+    int sample_count;
+} recorder;
+
+static void recorder_reset(void)
+{
+    memset(&recorder, 0, sizeof recorder);
+}
+
+static void gpio_set_level(int gpio, int level)
+{
+    if (gpio == V1_CKP_GPIO) {
+        recorder.ckp = level;
+    } else if (gpio == V1_CMP_GPIO) {
+        recorder.cmp = level;
+    }
+}
+
+/* The recorded tooth period is 2 time units, so one unit is one step. */
+#define V1_RECORDED_PERIOD 2
+
+static void ets_delay_us(int units)
+{
+    for (int i = 0; i < units; i++) {
+        recorder.samples[recorder.sample_count++] =
+            (uint8_t)((recorder.ckp ? CKP : 0) | (recorder.cmp ? CMP : 0));
+    }
+}
+
+/* v1 field names: syncName, totalTeeth, totalMissingTeeth, cmpTeeth, cmpCount. */
+static void v1_generate_signal(const trigger_pattern_t *sync, int engine_cycles)
+{
+    int currentTooth = 0;
+    int cmpState = 0;
+    int revolutions = 2 * engine_cycles;
+
+    while (revolutions-- > 0) { /* v1: while (generatingSignal) */
+        int period = V1_RECORDED_PERIOD;
+        int realTeeth = sync->total_teeth - sync->missing_teeth;
+
+        for (int ckpTooth = 0; ckpTooth < sync->total_teeth; ckpTooth++) {
+            currentTooth++;
+
+            for (int i = 0; i < sync->cmp_edge_count; i++) {
+                if (currentTooth == sync->cmp_edges[i]) {
+                    cmpState = !cmpState;
+                    gpio_set_level(V1_CMP_GPIO, cmpState);
+                }
+            }
+
+            if (ckpTooth < realTeeth) {
+                gpio_set_level(V1_CKP_GPIO, 1);
+                ets_delay_us(period / 2);
+                gpio_set_level(V1_CKP_GPIO, 0);
+                ets_delay_us(period / 2);
+            } else {
+                ets_delay_us(period);
+            }
+
+            if (currentTooth >= sync->total_teeth * 2) {
+                currentTooth = 0;
+            }
+        }
+    }
+}
+
+static void check_matches_v1(const trigger_pattern_t *pattern)
+{
+    uint8_t steps[TRIGGER_PATTERN_MAX_STEPS];
+    const int step_count = trigger_pattern_step_count(pattern);
+
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_build_steps(pattern, steps));
+
+    recorder_reset();
+    v1_generate_signal(pattern, V1_ENGINE_CYCLES);
+    CHECK_EQ_INT(V1_ENGINE_CYCLES * step_count, recorder.sample_count);
+
+    /* Every recorded engine cycle must equal the step table. */
+    int mismatches = 0;
+    for (int i = 0; i < recorder.sample_count; i++) {
+        if (recorder.samples[i] != steps[i % step_count]) {
+            if (mismatches++ < 5) {
+                printf("  %s: step %d (cycle %d): v1 0x%02x, table 0x%02x\n",
+                       pattern->name, i % step_count, i / step_count,
+                       recorder.samples[i], steps[i % step_count]);
+            }
+        }
+    }
+    CHECK_EQ_INT(0, mismatches);
+}
+
+static void test_vw_ea111_matches_v1_waveform(void)
+{
+    check_matches_v1(&vw_ea111);
+}
+
+static void test_fiat_fire_matches_v1_waveform(void)
+{
+    check_matches_v1(&fiat_fire);
+}
+
+static void test_sync_test_example_matches_v1_waveform(void)
+{
+    const trigger_pattern_t sync_test = {"Sync Test", 100, 4, {50, 51}, 2};
+    check_matches_v1(&sync_test);
+}
+
 /* ---- Step period ------------------------------------------------------- */
 
 static void test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks(void)
@@ -243,6 +365,10 @@ int main(void)
     RUN_TEST(test_step_count_is_four_steps_per_tooth);
     RUN_TEST(test_4_minus_1_pattern_matches_hand_checked_steps);
     RUN_TEST(test_invalid_pattern_builds_no_steps);
+
+    RUN_TEST(test_vw_ea111_matches_v1_waveform);
+    RUN_TEST(test_fiat_fire_matches_v1_waveform);
+    RUN_TEST(test_sync_test_example_matches_v1_waveform);
 
     RUN_TEST(test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks);
     RUN_TEST(test_step_period_at_extremes_does_not_overflow);
