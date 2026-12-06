@@ -16,9 +16,32 @@ under the project's [MIT licence](LICENSE).
   pull request against `main`. Keep commits small and focused, one module
   per commit where possible, with English commit messages.
 
-Please use the project's vocabulary in code, comments, logs and LCD text:
-trigger pattern, tooth position, gap, CMP edge, engine cycle, Stopped,
-Operator panel, RPM knob (see [Terms](README.md#terms)).
+## Vocabulary
+
+Use these words in code, comments, logs and LCD text:
+
+| Term | Meaning |
+| --- | --- |
+| Trigger pattern | One engine's CKP and CMP: total teeth, missing teeth and CMP edges. |
+| Engine cycle | Two crankshaft revolutions; CKP and CMP repeat after it. |
+| Tooth position | A slot on the crank wheel, 1..2N over the engine cycle; 1 is the first tooth after the gap. |
+| Gap | The missing teeth at the end of each revolution. |
+| CMP edge | A tooth position where CMP changes level; always an even number. |
+| Stopped | 0 rpm: frozen at the current tooth position, resumes from there. |
+| Operator panel | The LCD, the three buttons and the RPM knob. |
+
+## Repository layout
+
+| Path | What is there |
+| --- | --- |
+| `main/` | The operator flow and the menuconfig options |
+| `components/trigger_pattern/` | Validation, waveform building and the catalogue |
+| `components/signal_generator/` | GPTimer interrupt that writes CKP and CMP |
+| `components/rpm_knob/` | ADC reading and knob-to-RPM mapping |
+| `components/operator_panel/` | Menu, screens and buttons |
+| `components/hd44780/` | LCD driver for the PCF8574 I2C backpack |
+| `test/` | PC tests |
+| `tools/` | Scripts that build and check the release binary |
 
 ## Running the tests
 
