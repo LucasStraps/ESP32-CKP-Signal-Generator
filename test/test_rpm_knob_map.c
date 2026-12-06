@@ -122,6 +122,19 @@ static void test_maximum_rpm_follows_the_configuration(void)
     CHECK_EQ_INT(3000, rpm_knob_map_update(&knob, 2088));
 }
 
+static void test_rpm_never_exceeds_a_maximum_that_is_not_a_multiple_of_10(void)
+{
+    /* Full travel is exactly 10 005 rpm, which would round up to 10 010. */
+    rpm_knob_map_init(&knob, 10005);
+    CHECK_EQ_INT(10000, rpm_knob_map_update(&knob, 4095));
+    /* Slowly up to full travel, through the hysteresis, too. */
+    rpm_knob_map_init(&knob, 10005);
+    for (int raw = 0; raw <= 4095; raw++) {
+        CHECK(rpm_knob_map_update(&knob, raw) <= 10005);
+    }
+    CHECK_EQ_INT(10000, knob.rpm);
+}
+
 int main(void)
 {
     RUN_TEST(test_knob_starts_stopped);
