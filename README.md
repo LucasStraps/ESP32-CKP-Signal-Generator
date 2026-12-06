@@ -207,7 +207,11 @@ Details worth knowing:
 - A speed whose half tooth would last less than 20 µs is too fast to time
   reliably; it is clamped to the fastest safe speed and a warning is logged.
   That limit is 1 500 000 ÷ total teeth rpm, e.g. 25 000 rpm for a 60-tooth
-  wheel.
+  wheel. The LCD then shows the clamped speed, the one actually generated.
+- Each half tooth lasts a whole number of 0.1 µs timer ticks, rounded down,
+  so the real CKP frequency can be slightly above the displayed speed: by
+  less than 0.5% at the 20 µs limit, and by at most 0.2% around 10 000 rpm
+  with 60 teeth.
 - Nothing is saved: the generator always boots into the menu.
 - Invalid trigger patterns are left out of the menu and logged with the
   reason. If none is valid, the LCD shows `No valid trigger` /
