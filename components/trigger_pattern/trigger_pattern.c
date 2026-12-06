@@ -70,6 +70,20 @@ const char *trigger_pattern_error_message(trigger_pattern_error_t error)
     return "unknown trigger pattern error";
 }
 
+int trigger_pattern_step_count(const trigger_pattern_t *pattern)
+{
+    (void)pattern;
+    return 0;
+}
+
+trigger_pattern_error_t trigger_pattern_build_steps(const trigger_pattern_t *pattern,
+                                                    uint8_t *steps)
+{
+    (void)pattern;
+    (void)steps;
+    return TRIGGER_PATTERN_OK;
+}
+
 uint32_t trigger_pattern_step_period_ticks(const trigger_pattern_t *pattern,
                                            uint32_t rpm, uint32_t tick_hz)
 {

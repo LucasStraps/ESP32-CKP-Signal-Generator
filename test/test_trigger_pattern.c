@@ -134,6 +134,61 @@ static void test_each_validation_result_has_its_own_message(void)
     }
 }
 
+/* ---- Step table -------------------------------------------------------- */
+
+#define CKP TRIGGER_STEP_CKP
+#define CMP TRIGGER_STEP_CMP
+
+static void test_step_count_is_four_steps_per_tooth(void)
+{
+    CHECK_EQ_INT(240, trigger_pattern_step_count(&vw_ea111));
+}
+
+/*
+ * 4-1 wheel, CMP edges at tooth positions 2 and 5. Engine cycle = 8 tooth
+ * positions; gap at positions 4 and 8. Worked out by hand from the glossary.
+ */
+static void test_4_minus_1_pattern_matches_hand_checked_steps(void)
+{
+    const trigger_pattern_t four_minus_one = {"4-1", 4, 1, {2, 5}, 2};
+    const uint8_t expected[16] = {
+        CKP,       0,   /* position 1: tooth, CMP low         */
+        CKP | CMP, CMP, /* position 2: tooth, CMP goes high   */
+        CKP | CMP, CMP, /* position 3: tooth                  */
+        CMP,       CMP, /* position 4: gap stays low          */
+        CKP,       0,   /* position 5: tooth, CMP goes low    */
+        CKP,       0,   /* position 6: tooth                  */
+        CKP,       0,   /* position 7: tooth                  */
+        0,         0,   /* position 8: gap stays low          */
+    };
+    uint8_t steps[TRIGGER_PATTERN_MAX_STEPS];
+    memset(steps, 0xFF, sizeof steps);
+
+    CHECK_EQ_INT(16, trigger_pattern_step_count(&four_minus_one));
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK,
+                 trigger_pattern_build_steps(&four_minus_one, steps));
+    for (int i = 0; i < 16; i++) {
+        if (steps[i] != expected[i]) {
+            printf("  step %d: expected 0x%02x, got 0x%02x\n", i, expected[i],
+                   steps[i]);
+        }
+        CHECK_EQ_INT(expected[i], steps[i]);
+    }
+}
+
+static void test_invalid_pattern_builds_no_steps(void)
+{
+    const trigger_pattern_t odd = {"Odd edges", 4, 1, {2, 5, 6}, 3};
+    uint8_t steps[TRIGGER_PATTERN_MAX_STEPS];
+    memset(steps, 0xAA, sizeof steps);
+
+    CHECK_EQ_INT(TRIGGER_PATTERN_ERR_ODD_CMP_EDGE_COUNT,
+                 trigger_pattern_build_steps(&odd, steps));
+    for (int i = 0; i < TRIGGER_PATTERN_MAX_STEPS; i++) {
+        CHECK_EQ_INT(0xAA, steps[i]);
+    }
+}
+
 /* ---- Step period ------------------------------------------------------- */
 
 static void test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks(void)
@@ -184,6 +239,10 @@ int main(void)
     RUN_TEST(test_negative_cmp_edge_is_rejected);
     RUN_TEST(test_repeated_cmp_edge_is_rejected);
     RUN_TEST(test_each_validation_result_has_its_own_message);
+
+    RUN_TEST(test_step_count_is_four_steps_per_tooth);
+    RUN_TEST(test_4_minus_1_pattern_matches_hand_checked_steps);
+    RUN_TEST(test_invalid_pattern_builds_no_steps);
 
     RUN_TEST(test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks);
     RUN_TEST(test_step_period_at_extremes_does_not_overflow);

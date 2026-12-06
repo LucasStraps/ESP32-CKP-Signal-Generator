@@ -48,6 +48,33 @@ trigger_pattern_error_t trigger_pattern_validate(const trigger_pattern_t *patter
 const char *trigger_pattern_error_message(trigger_pattern_error_t error);
 
 /*
+ * Waveform: one engine cycle (2N tooth positions) is split into 4N steps,
+ * one per half tooth position. Step 2(p-1) is the first half of tooth
+ * position p, step 2(p-1)+1 the second half. Each step is one byte holding
+ * the CKP and CMP levels for that step:
+ *  - tooth position 1 is the first tooth after the gap;
+ *  - a tooth is high for the first half of its tooth position, low after;
+ *  - the gap (positions N-M+1..N and 2N-M+1..2N) is low throughout;
+ *  - CMP is low at the start of the engine cycle and changes level at the
+ *    start of each tooth position listed as a CMP edge.
+ */
+#define TRIGGER_STEP_CKP 0x01u
+#define TRIGGER_STEP_CMP 0x02u
+#define TRIGGER_PATTERN_MAX_STEPS (4 * TRIGGER_PATTERN_MAX_TOTAL_TEETH)
+
+/* Number of steps in one engine cycle: 4 x total teeth. */
+int trigger_pattern_step_count(const trigger_pattern_t *pattern);
+
+/*
+ * Fills steps[0 .. step_count-1] with the waveform of one engine cycle.
+ * The buffer must hold trigger_pattern_step_count() bytes
+ * (TRIGGER_PATTERN_MAX_STEPS is always enough). If the trigger pattern is
+ * invalid, nothing is written and the validation error is returned.
+ */
+trigger_pattern_error_t trigger_pattern_build_steps(const trigger_pattern_t *pattern,
+                                                    uint8_t *steps);
+
+/*
  * Step period in timer ticks for the given RPM and timer frequency:
  * tick_hz * 30 / (rpm * total_teeth). One step is half a tooth position.
  * Returns 0 for rpm 0 (Stopped); saturates at UINT32_MAX.
