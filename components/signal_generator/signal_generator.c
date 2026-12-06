@@ -1,0 +1,175 @@
+#include "signal_generator.h"
+
+#include <stdbool.h>
+
+#include "driver/gpio.h"
+#include "driver/gptimer.h"
+#include "esp_attr.h"
+#include "esp_check.h"
+#include "esp_log.h"
+#include "soc/gpio_reg.h"
+#include "soc/soc.h"
+
+#define ALARM_INTERRUPT_PRIORITY 3
+
+static const char *TAG = "signal_generator";
+
+static gptimer_handle_t s_timer;
+static bool s_running;
+static trigger_pattern_t s_pattern; /* copy: only total teeth is used */
+
+/* GPIO_OUT_REG bits of CKP and CMP together, and the bits to set for each
+ * step byte (indexed by TRIGGER_STEP_CKP | TRIGGER_STEP_CMP). */
+static uint32_t s_output_mask;
+static uint32_t s_step_outputs[4];
+
+/* Read by the alarm interrupt. Steps and step count only change while the
+ * timer is stopped; the step period is one word, written atomically. */
+static uint8_t s_steps[TRIGGER_PATTERN_MAX_STEPS];
+static int s_step_count;
+static int s_next_step;
+static volatile uint32_t s_step_period_ticks;
+
+/*
+ * CKP and CMP change in one write of GPIO_OUT_REG (both pins are below 32),
+ * so edges on the same tooth position happen at the same instant. The
+ * read-modify-write is safe because nothing else in this firmware drives
+ * GPIO outputs through GPIO_OUT_REG.
+ */
+static void IRAM_ATTR write_outputs(uint8_t step)
+{
+    const uint32_t out = REG_READ(GPIO_OUT_REG);
+    REG_WRITE(GPIO_OUT_REG,
+              (out & ~s_output_mask) |
+                  s_step_outputs[step & (TRIGGER_STEP_CKP | TRIGGER_STEP_CMP)]);
+}
+
+/* Fires at the start of each step: output it, then schedule the next one
+ * relative to this alarm, not to "now", so interrupt latency never adds up. */
+static bool IRAM_ATTR on_alarm(gptimer_handle_t timer,
+                               const gptimer_alarm_event_data_t *edata,
+                               void *user_ctx)
+{
+    (void)user_ctx;
+    write_outputs(s_steps[s_next_step]);
+    if (++s_next_step >= s_step_count) {
+        s_next_step = 0;
+    }
+    const gptimer_alarm_config_t next_alarm = {
+        .alarm_count = edata->alarm_value + s_step_period_ticks,
+    };
+    gptimer_set_alarm_action(timer, &next_alarm);
+    return false;
+}
+
+static uint32_t step_period_ticks(const trigger_pattern_t *pattern, uint32_t rpm)
+{
+    return trigger_pattern_step_period_ticks(pattern, rpm, SIGNAL_GENERATOR_TICK_HZ);
+}
+
+esp_err_t signal_generator_init(int ckp_gpio, int cmp_gpio)
+{
+    ESP_RETURN_ON_FALSE(s_timer == NULL, ESP_ERR_INVALID_STATE, TAG,
+                        "already initialised");
+    ESP_RETURN_ON_FALSE(ckp_gpio != cmp_gpio, ESP_ERR_INVALID_ARG, TAG,
+                        "CKP and CMP must be different GPIOs");
+    ESP_RETURN_ON_FALSE(ckp_gpio >= 0 && ckp_gpio < 32 &&
+                            GPIO_IS_VALID_OUTPUT_GPIO(ckp_gpio),
+                        ESP_ERR_INVALID_ARG, TAG,
+                        "CKP GPIO %d is not an output GPIO below 32", ckp_gpio);
+    ESP_RETURN_ON_FALSE(cmp_gpio >= 0 && cmp_gpio < 32 &&
+                            GPIO_IS_VALID_OUTPUT_GPIO(cmp_gpio),
+                        ESP_ERR_INVALID_ARG, TAG,
+                        "CMP GPIO %d is not an output GPIO below 32", cmp_gpio);
+
+    const uint32_t ckp_bit = 1u << ckp_gpio;
+    const uint32_t cmp_bit = 1u << cmp_gpio;
+    s_output_mask = ckp_bit | cmp_bit;
+    s_step_outputs[0] = 0;
+    s_step_outputs[TRIGGER_STEP_CKP] = ckp_bit;
+    s_step_outputs[TRIGGER_STEP_CMP] = cmp_bit;
+    s_step_outputs[TRIGGER_STEP_CKP | TRIGGER_STEP_CMP] = ckp_bit | cmp_bit;
+
+    const gpio_config_t outputs = {
+        .pin_bit_mask = (1ull << ckp_gpio) | (1ull << cmp_gpio),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_RETURN_ON_ERROR(gpio_config(&outputs), TAG, "GPIO config failed");
+    write_outputs(0);
+
+    const gptimer_config_t timer_config = {
+        .clk_src = GPTIMER_CLK_SRC_DEFAULT,
+        .direction = GPTIMER_COUNT_UP,
+        .resolution_hz = SIGNAL_GENERATOR_TICK_HZ,
+        .intr_priority = ALARM_INTERRUPT_PRIORITY,
+    };
+    ESP_RETURN_ON_ERROR(gptimer_new_timer(&timer_config, &s_timer), TAG,
+                        "GPTimer create failed");
+    const gptimer_event_callbacks_t callbacks = {.on_alarm = on_alarm};
+    ESP_RETURN_ON_ERROR(gptimer_register_event_callbacks(s_timer, &callbacks, NULL),
+                        TAG, "GPTimer callback failed");
+    ESP_RETURN_ON_ERROR(gptimer_enable(s_timer), TAG, "GPTimer enable failed");
+
+    ESP_LOGI(TAG, "CKP on GPIO %d, CMP on GPIO %d", ckp_gpio, cmp_gpio);
+    return ESP_OK;
+}
+
+esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
+{
+    ESP_RETURN_ON_FALSE(s_timer != NULL, ESP_ERR_INVALID_STATE, TAG, "not initialised");
+    ESP_RETURN_ON_FALSE(pattern != NULL, ESP_ERR_INVALID_ARG, TAG, "no trigger pattern");
+    /* Stopped (0 rpm) is not supported yet. */
+    ESP_RETURN_ON_FALSE(rpm > 0, ESP_ERR_INVALID_ARG, TAG, "RPM must be above 0");
+
+    if (s_running) {
+        ESP_RETURN_ON_ERROR(signal_generator_stop(), TAG, "stop failed");
+    }
+
+    const trigger_pattern_error_t error = trigger_pattern_build_steps(pattern, s_steps);
+    ESP_RETURN_ON_FALSE(error == TRIGGER_PATTERN_OK, ESP_ERR_INVALID_ARG, TAG,
+                        "trigger pattern \"%s\" is invalid: %s",
+                        pattern->name ? pattern->name : "",
+                        trigger_pattern_error_message(error));
+
+    s_pattern = *pattern;
+    s_step_count = trigger_pattern_step_count(pattern);
+    s_step_period_ticks = step_period_ticks(pattern, rpm);
+
+    /* Step 0 starts now; the first alarm starts step 1. */
+    write_outputs(s_steps[0]);
+    s_next_step = 1 % s_step_count;
+    ESP_RETURN_ON_ERROR(gptimer_set_raw_count(s_timer, 0), TAG, "set count failed");
+    const gptimer_alarm_config_t first_alarm = {.alarm_count = s_step_period_ticks};
+    ESP_RETURN_ON_ERROR(gptimer_set_alarm_action(s_timer, &first_alarm), TAG,
+                        "set alarm failed");
+    ESP_RETURN_ON_ERROR(gptimer_start(s_timer), TAG, "GPTimer start failed");
+    s_running = true;
+
+    ESP_LOGI(TAG, "generating \"%s\" at %u rpm (%u ticks per step)",
+             pattern->name ? pattern->name : "", (unsigned)rpm,
+             (unsigned)s_step_period_ticks);
+    return ESP_OK;
+}
+
+esp_err_t signal_generator_set_rpm(uint32_t rpm)
+{
+    ESP_RETURN_ON_FALSE(s_running, ESP_ERR_INVALID_STATE, TAG, "not running");
+    /* Stopped (0 rpm) is not supported yet. */
+    ESP_RETURN_ON_FALSE(rpm > 0, ESP_ERR_INVALID_ARG, TAG, "RPM must be above 0");
+    s_step_period_ticks = step_period_ticks(&s_pattern, rpm);
+    return ESP_OK;
+}
+
+esp_err_t signal_generator_stop(void)
+{
+    ESP_RETURN_ON_FALSE(s_timer != NULL, ESP_ERR_INVALID_STATE, TAG, "not initialised");
+    if (s_running) {
+        ESP_RETURN_ON_ERROR(gptimer_stop(s_timer), TAG, "GPTimer stop failed");
+        s_running = false;
+    }
+    write_outputs(0);
+    return ESP_OK;
+}

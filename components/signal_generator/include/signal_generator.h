@@ -1,0 +1,46 @@
+/*
+ * Signal generator: puts a trigger pattern's CKP and CMP on two GPIOs.
+ *
+ * One GPTimer at 10 MHz fires an alarm interrupt every half tooth position
+ * (one step of the trigger pattern's step table). The interrupt writes CKP
+ * and CMP in a single register write and schedules the next alarm from the
+ * previous alarm value, so timing error never accumulates. See ADR 0001.
+ *
+ * Call from one task only; not thread-safe.
+ */
+#ifndef SIGNAL_GENERATOR_H
+#define SIGNAL_GENERATOR_H
+
+#include <stdint.h>
+
+#include "esp_err.h"
+#include "trigger_pattern.h"
+
+/* Timer resolution: one tick is 100 ns. */
+#define SIGNAL_GENERATOR_TICK_HZ 10000000u
+
+/*
+ * Configures the CKP and CMP GPIOs as outputs, both low, and prepares the
+ * timer. Both pins must be distinct output-capable GPIOs below 32.
+ * Call once at boot.
+ */
+esp_err_t signal_generator_init(int ckp_gpio, int cmp_gpio);
+
+/*
+ * Starts generating the trigger pattern at the given RPM from the start of
+ * the engine cycle (tooth position 1, CMP low). If already running, the
+ * previous trigger pattern is stopped first. The trigger pattern must be
+ * valid; it is copied into the step table, so the caller's copy may go away.
+ */
+esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm);
+
+/*
+ * Changes the RPM while running. Takes effect from the next step: the
+ * sequence of tooth positions is never interrupted.
+ */
+esp_err_t signal_generator_set_rpm(uint32_t rpm);
+
+/* Stops generating and drives both CKP and CMP low. */
+esp_err_t signal_generator_stop(void);
+
+#endif /* SIGNAL_GENERATOR_H */
