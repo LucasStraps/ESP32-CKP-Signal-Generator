@@ -1,6 +1,7 @@
 #include "signal_generator.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
@@ -25,9 +26,18 @@
 
 static const char *TAG = "signal_generator";
 
+/* Longest trigger pattern name kept for the logs; longer ones are cut. */
+#define PATTERN_NAME_MAX 32
+
 static gptimer_handle_t s_timer;
 static bool s_running;
-static trigger_pattern_t s_pattern; /* copy: only total teeth is used */
+
+/* Copy of the running trigger pattern, for the RPM limit and the logs. Its
+ * name points at s_pattern_name, never at the caller's string, so the
+ * caller's trigger pattern may go away after signal_generator_start(). */
+static trigger_pattern_t s_pattern;
+static char s_pattern_name[PATTERN_NAME_MAX];
+
 static uint32_t s_rpm;
 
 /* GPIO_OUT_REG bits of CKP and CMP together, and the bits to set for each
@@ -164,10 +174,12 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
                         trigger_pattern_name(pattern),
                         trigger_pattern_error_message(error));
 
+    snprintf(s_pattern_name, sizeof(s_pattern_name), "%s", trigger_pattern_name(pattern));
     s_pattern = *pattern;
+    s_pattern.name = s_pattern_name;
     s_rpm = rpm;
-    s_step_count = trigger_pattern_step_count(pattern);
-    s_step_period_ticks = step_period_ticks(pattern, rpm);
+    s_step_count = trigger_pattern_step_count(&s_pattern);
+    s_step_period_ticks = step_period_ticks(&s_pattern, rpm);
 
     /* The engine cycle starts at step 0 (CKP and CMP low until then); the
      * first alarm outputs it, or holds there if Stopped. */

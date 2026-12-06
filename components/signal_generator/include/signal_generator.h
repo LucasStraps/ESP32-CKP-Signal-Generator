@@ -34,8 +34,8 @@ esp_err_t signal_generator_init(int ckp_gpio, int cmp_gpio);
  * Starts generating the trigger pattern at the given RPM (0 = Stopped) from
  * the start of the engine cycle (tooth position 1, CMP low). If already
  * running, the previous trigger pattern is stopped first. The trigger
- * pattern must be valid; it is copied into the step table, so the caller's
- * copy may go away.
+ * pattern must be valid; it is copied (name included), so the caller's copy
+ * may go away.
  */
 esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm);
 
