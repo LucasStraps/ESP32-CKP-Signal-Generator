@@ -66,8 +66,7 @@ static void test_every_catalogue_entry_is_valid(void)
         trigger_pattern_error_t error =
             trigger_pattern_validate(&trigger_pattern_catalogue[i]);
         if (error != TRIGGER_PATTERN_OK) {
-            printf("  %s: %s
-", trigger_pattern_catalogue[i].name,
+            printf("  %s: %s\n", trigger_pattern_catalogue[i].name,
                    trigger_pattern_error_message(error));
         }
         CHECK_EQ_INT(TRIGGER_PATTERN_OK, error);
@@ -412,8 +411,7 @@ int main(void)
     vw_ea111 = catalogue_entry("VW EA111 60-2");
     fiat_fire = catalogue_entry("Fiat Fire 60-2");
     if (vw_ea111 == NULL || fiat_fire == NULL) {
-        printf("built-in trigger patterns missing from the catalogue
-");
+        printf("built-in trigger patterns missing from the catalogue\n");
         return 1;
     }
 
