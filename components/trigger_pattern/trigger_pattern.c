@@ -125,3 +125,12 @@ uint32_t trigger_pattern_step_period_ticks(const trigger_pattern_t *pattern,
     uint64_t ticks = numerator / denominator;
     return ticks > UINT32_MAX ? UINT32_MAX : (uint32_t)ticks;
 }
+
+uint32_t trigger_pattern_max_rpm(const trigger_pattern_t *pattern,
+                                 uint32_t tick_hz, uint32_t min_step_ticks)
+{
+    (void)pattern;
+    (void)tick_hz;
+    (void)min_step_ticks;
+    return 0;
+}

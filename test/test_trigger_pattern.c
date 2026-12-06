@@ -402,6 +402,41 @@ static void test_step_period_is_zero_when_stopped(void)
                                                       TIMER_10_MHZ));
 }
 
+/* ---- Fastest safe RPM ------------------------------------------------------ */
+
+#define MIN_STEP_20_US 200u /* 20 us at 10 MHz */
+
+static void test_60_teeth_with_20_us_minimum_step_is_safe_up_to_25000_rpm(void)
+{
+    /* 10 MHz x 30 / (25 000 rpm x 60 teeth) = 200 ticks exactly. */
+    CHECK_EQ_INT(25000, trigger_pattern_max_rpm(vw_ea111, TIMER_10_MHZ,
+                                                MIN_STEP_20_US));
+    CHECK_EQ_INT(200, trigger_pattern_step_period_ticks(vw_ea111, 25000,
+                                                        TIMER_10_MHZ));
+    CHECK_EQ_INT(199, trigger_pattern_step_period_ticks(vw_ea111, 25001,
+                                                        TIMER_10_MHZ));
+}
+
+static void test_250_teeth_with_20_us_minimum_step_is_safe_up_to_6000_rpm(void)
+{
+    const trigger_pattern_t many_teeth = {"250-0", 250, 0, {0}, 0};
+    CHECK_EQ_INT(6000, trigger_pattern_max_rpm(&many_teeth, TIMER_10_MHZ,
+                                               MIN_STEP_20_US));
+}
+
+static void test_fastest_safe_rpm_rounds_down_to_keep_the_minimum_step(void)
+{
+    /* 1.5e6 / 7 = 214 285.7 rpm: 214 285 still gives 200 ticks, 214 286
+     * would give 199. */
+    const trigger_pattern_t seven_teeth = {"7-0", 7, 0, {0}, 0};
+    CHECK_EQ_INT(214285, trigger_pattern_max_rpm(&seven_teeth, TIMER_10_MHZ,
+                                                 MIN_STEP_20_US));
+    CHECK_EQ_INT(200, trigger_pattern_step_period_ticks(&seven_teeth, 214285,
+                                                        TIMER_10_MHZ));
+    CHECK_EQ_INT(199, trigger_pattern_step_period_ticks(&seven_teeth, 214286,
+                                                        TIMER_10_MHZ));
+}
+
 int main(void)
 {
     RUN_TEST(test_catalogue_holds_the_two_built_in_patterns_with_v1_data);
@@ -442,5 +477,9 @@ int main(void)
     RUN_TEST(test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks);
     RUN_TEST(test_step_period_at_extremes_does_not_overflow);
     RUN_TEST(test_step_period_is_zero_when_stopped);
+
+    RUN_TEST(test_60_teeth_with_20_us_minimum_step_is_safe_up_to_25000_rpm);
+    RUN_TEST(test_250_teeth_with_20_us_minimum_step_is_safe_up_to_6000_rpm);
+    RUN_TEST(test_fastest_safe_rpm_rounds_down_to_keep_the_minimum_step);
     return TEST_SUMMARY();
 }

@@ -82,4 +82,12 @@ trigger_pattern_error_t trigger_pattern_build_steps(const trigger_pattern_t *pat
 uint32_t trigger_pattern_step_period_ticks(const trigger_pattern_t *pattern,
                                            uint32_t rpm, uint32_t tick_hz);
 
+/*
+ * Fastest RPM whose step period is still at least min_step_ticks: the
+ * signal generator clamps faster RPMs to this value. Returns 0 if even
+ * 1 rpm is too fast; saturates at UINT32_MAX.
+ */
+uint32_t trigger_pattern_max_rpm(const trigger_pattern_t *pattern,
+                                 uint32_t tick_hz, uint32_t min_step_ticks);
+
 #endif /* TRIGGER_PATTERN_H */

@@ -6,7 +6,7 @@ on:
 
 jobs:
   pc-tests:
-    name: PC tests (trigger pattern module)
+    name: PC tests (trigger pattern, RPM knob mapping)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
