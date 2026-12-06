@@ -6,14 +6,73 @@
 
 #include "test_harness.h"
 #include "trigger_pattern.h"
+#include "trigger_pattern_catalogue.h"
 
 #define TIMER_10_MHZ 10000000u
 
-/* Built-in trigger patterns, same tooth and CMP data as v1. */
-static const trigger_pattern_t vw_ea111 = {
-    "VW EA111 60-2", 60, 2, {14, 19, 27, 49, 57, 79, 104, 110}, 8};
-static const trigger_pattern_t fiat_fire = {
-    "Fiat Fire 60-2", 60, 2, {8, 30, 38, 59, 68, 99}, 6};
+/* Built-in trigger patterns, looked up in the catalogue by name. */
+static const trigger_pattern_t *catalogue_entry(const char *name)
+{
+    for (int i = 0; i < trigger_pattern_catalogue_count; i++) {
+        if (strcmp(trigger_pattern_catalogue[i].name, name) == 0) {
+            return &trigger_pattern_catalogue[i];
+        }
+    }
+    return NULL;
+}
+
+static const trigger_pattern_t *vw_ea111;
+static const trigger_pattern_t *fiat_fire;
+
+/* ---- Catalogue ----------------------------------------------------------- */
+
+static void check_same_pattern(const trigger_pattern_t *expected,
+                               const trigger_pattern_t *actual)
+{
+    CHECK(actual != NULL);
+    if (actual == NULL) {
+        return;
+    }
+    CHECK(strcmp(expected->name, actual->name) == 0);
+    CHECK_EQ_INT(expected->total_teeth, actual->total_teeth);
+    CHECK_EQ_INT(expected->missing_teeth, actual->missing_teeth);
+    CHECK_EQ_INT(expected->cmp_edge_count, actual->cmp_edge_count);
+    for (int i = 0; i < TRIGGER_PATTERN_MAX_CMP_EDGES; i++) {
+        CHECK_EQ_INT(expected->cmp_edges[i], actual->cmp_edges[i]);
+    }
+}
+
+static void test_catalogue_holds_the_two_built_in_patterns_with_v1_data(void)
+{
+    /* v1 syncTable: {"VW 60-2", ...} and {"Fire 60-2", ...}, renamed. */
+    const trigger_pattern_t v1_vw = {
+        "VW EA111 60-2", 60, 2, {14, 19, 27, 49, 57, 79, 104, 110}, 8};
+    const trigger_pattern_t v1_fire = {
+        "Fiat Fire 60-2", 60, 2, {8, 30, 38, 59, 68, 99}, 6};
+
+    CHECK_EQ_INT(2, trigger_pattern_catalogue_count);
+    check_same_pattern(&v1_vw, &trigger_pattern_catalogue[0]);
+    check_same_pattern(&v1_fire, &trigger_pattern_catalogue[1]);
+}
+
+static void test_catalogue_has_no_sync_test_entry(void)
+{
+    CHECK(catalogue_entry("Sync Test") == NULL);
+}
+
+static void test_every_catalogue_entry_is_valid(void)
+{
+    for (int i = 0; i < trigger_pattern_catalogue_count; i++) {
+        trigger_pattern_error_t error =
+            trigger_pattern_validate(&trigger_pattern_catalogue[i]);
+        if (error != TRIGGER_PATTERN_OK) {
+            printf("  %s: %s
+", trigger_pattern_catalogue[i].name,
+                   trigger_pattern_error_message(error));
+        }
+        CHECK_EQ_INT(TRIGGER_PATTERN_OK, error);
+    }
+}
 
 /* ---- Validation ---------------------------------------------------------- */
 
@@ -28,12 +87,12 @@ static void check_rejected(const trigger_pattern_t *pattern,
 
 static void test_vw_ea111_is_valid(void)
 {
-    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(&vw_ea111));
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(vw_ea111));
 }
 
 static void test_fiat_fire_is_valid(void)
 {
-    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(&fiat_fire));
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(fiat_fire));
 }
 
 static void test_pattern_with_no_cmp_edges_is_valid(void)
@@ -141,7 +200,7 @@ static void test_each_validation_result_has_its_own_message(void)
 
 static void test_step_count_is_four_steps_per_tooth(void)
 {
-    CHECK_EQ_INT(240, trigger_pattern_step_count(&vw_ea111));
+    CHECK_EQ_INT(240, trigger_pattern_step_count(vw_ea111));
 }
 
 /*
@@ -297,12 +356,12 @@ static void check_matches_v1(const trigger_pattern_t *pattern)
 
 static void test_vw_ea111_matches_v1_waveform(void)
 {
-    check_matches_v1(&vw_ea111);
+    check_matches_v1(vw_ea111);
 }
 
 static void test_fiat_fire_matches_v1_waveform(void)
 {
-    check_matches_v1(&fiat_fire);
+    check_matches_v1(fiat_fire);
 }
 
 static void test_sync_test_example_matches_v1_waveform(void)
@@ -315,7 +374,7 @@ static void test_sync_test_example_matches_v1_waveform(void)
 
 static void test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks(void)
 {
-    CHECK_EQ_INT(5000, trigger_pattern_step_period_ticks(&vw_ea111, 1000,
+    CHECK_EQ_INT(5000, trigger_pattern_step_period_ticks(vw_ea111, 1000,
                                                          TIMER_10_MHZ));
 }
 
@@ -340,12 +399,24 @@ static void test_step_period_at_extremes_does_not_overflow(void)
 
 static void test_step_period_is_zero_when_stopped(void)
 {
-    CHECK_EQ_INT(0, trigger_pattern_step_period_ticks(&vw_ea111, 0,
+    CHECK_EQ_INT(0, trigger_pattern_step_period_ticks(vw_ea111, 0,
                                                       TIMER_10_MHZ));
 }
 
 int main(void)
 {
+    RUN_TEST(test_catalogue_holds_the_two_built_in_patterns_with_v1_data);
+    RUN_TEST(test_catalogue_has_no_sync_test_entry);
+    RUN_TEST(test_every_catalogue_entry_is_valid);
+
+    vw_ea111 = catalogue_entry("VW EA111 60-2");
+    fiat_fire = catalogue_entry("Fiat Fire 60-2");
+    if (vw_ea111 == NULL || fiat_fire == NULL) {
+        printf("built-in trigger patterns missing from the catalogue
+");
+        return 1;
+    }
+
     RUN_TEST(test_vw_ea111_is_valid);
     RUN_TEST(test_fiat_fire_is_valid);
     RUN_TEST(test_pattern_with_no_cmp_edges_is_valid);
