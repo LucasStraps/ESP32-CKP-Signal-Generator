@@ -9,12 +9,15 @@
 set -euo pipefail
 
 out="${1:?usage: $0 <output.bin>}"
-mkdir -p "$(dirname "$out")"
-out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 
 . "$IDF_PATH/export.sh"
 idf.py set-target esp32
 idf.py build
+
+# Create the output directory only now: set-target refuses to clean a
+# build/ that exists but is not yet a CMake build directory.
+mkdir -p "$(dirname "$out")"
+out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 
 # build/flash_args lists flash mode/freq/size and every image with its offset.
 (cd build && python -m esptool --chip esp32 merge_bin -o "$out" @flash_args)
