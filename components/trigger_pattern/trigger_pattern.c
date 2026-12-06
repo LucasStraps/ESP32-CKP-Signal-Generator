@@ -47,6 +47,11 @@ trigger_pattern_error_t trigger_pattern_validate(const trigger_pattern_t *patter
     return TRIGGER_PATTERN_OK;
 }
 
+const char *trigger_pattern_name(const trigger_pattern_t *pattern)
+{
+    return pattern->name ? pattern->name : "(unnamed)";
+}
+
 const char *trigger_pattern_error_message(trigger_pattern_error_t error)
 {
     switch (error) {

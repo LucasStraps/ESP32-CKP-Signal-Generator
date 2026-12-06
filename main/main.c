@@ -42,11 +42,6 @@ static const char *TAG = "main";
 static const trigger_pattern_t **s_patterns;
 static const char **s_names;
 
-static const char *name_of(const trigger_pattern_t *pattern)
-{
-    return pattern->name ? pattern->name : "(unnamed)";
-}
-
 /* Validates the catalogue, logging every invalid entry, and keeps the valid
  * ones for the menu. Returns how many are valid. */
 static int collect_valid_trigger_patterns(void)
@@ -62,13 +57,13 @@ static int collect_valid_trigger_patterns(void)
         const trigger_pattern_t *pattern = &trigger_pattern_catalogue[i];
         const trigger_pattern_error_t error = trigger_pattern_validate(pattern);
         if (error != TRIGGER_PATTERN_OK) {
-            ESP_LOGE(TAG, "trigger pattern \"%s\" rejected: %s", name_of(pattern),
+            ESP_LOGE(TAG, "trigger pattern \"%s\" rejected: %s", trigger_pattern_name(pattern),
                      trigger_pattern_error_message(error));
             continue;
         }
-        ESP_LOGI(TAG, "trigger pattern \"%s\" ok", name_of(pattern));
+        ESP_LOGI(TAG, "trigger pattern \"%s\" ok", trigger_pattern_name(pattern));
         s_patterns[count] = pattern;
-        s_names[count] = name_of(pattern);
+        s_names[count] = trigger_pattern_name(pattern);
         count++;
     }
     return count;

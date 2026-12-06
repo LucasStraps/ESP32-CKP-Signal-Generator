@@ -437,6 +437,18 @@ static void test_fastest_safe_rpm_rounds_down_to_keep_the_minimum_step(void)
                                                         TIMER_10_MHZ));
 }
 
+static void test_name_is_the_trigger_pattern_name(void)
+{
+    const trigger_pattern_t pattern = {"VW EA111", 60, 2, {0}, 0};
+    CHECK(strcmp(trigger_pattern_name(&pattern), "VW EA111") == 0);
+}
+
+static void test_name_of_an_unnamed_trigger_pattern_is_unnamed(void)
+{
+    const trigger_pattern_t pattern = {NULL, 60, 2, {0}, 0};
+    CHECK(strcmp(trigger_pattern_name(&pattern), "(unnamed)") == 0);
+}
+
 int main(void)
 {
     RUN_TEST(test_catalogue_holds_the_two_built_in_patterns_with_v1_data);
@@ -481,5 +493,8 @@ int main(void)
     RUN_TEST(test_60_teeth_with_20_us_minimum_step_is_safe_up_to_25000_rpm);
     RUN_TEST(test_250_teeth_with_20_us_minimum_step_is_safe_up_to_6000_rpm);
     RUN_TEST(test_fastest_safe_rpm_rounds_down_to_keep_the_minimum_step);
+
+    RUN_TEST(test_name_is_the_trigger_pattern_name);
+    RUN_TEST(test_name_of_an_unnamed_trigger_pattern_is_unnamed);
     return TEST_SUMMARY();
 }

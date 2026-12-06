@@ -44,6 +44,10 @@ typedef enum {
  */
 trigger_pattern_error_t trigger_pattern_validate(const trigger_pattern_t *pattern);
 
+/* The trigger pattern's name for menus and logs: "(unnamed)" if it has
+ * none. Never NULL. */
+const char *trigger_pattern_name(const trigger_pattern_t *pattern);
+
 /* Readable English message for a validation result. Never NULL. */
 const char *trigger_pattern_error_message(trigger_pattern_error_t error);
 

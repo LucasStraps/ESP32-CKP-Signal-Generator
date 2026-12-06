@@ -93,7 +93,7 @@ static uint32_t step_period_ticks(const trigger_pattern_t *pattern, uint32_t rpm
         trigger_pattern_max_rpm(pattern, SIGNAL_GENERATOR_TICK_HZ, MIN_STEP_TICKS);
     if (rpm > max_rpm) {
         ESP_LOGW(TAG, "%u rpm is too fast for \"%s\" (step under 20 us); clamped to %u rpm",
-                 (unsigned)rpm, pattern->name ? pattern->name : "", (unsigned)max_rpm);
+                 (unsigned)rpm, trigger_pattern_name(pattern), (unsigned)max_rpm);
         rpm = max_rpm;
     }
     return trigger_pattern_step_period_ticks(pattern, rpm, SIGNAL_GENERATOR_TICK_HZ);
@@ -161,7 +161,7 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
     const trigger_pattern_error_t error = trigger_pattern_build_steps(pattern, s_steps);
     ESP_RETURN_ON_FALSE(error == TRIGGER_PATTERN_OK, ESP_ERR_INVALID_ARG, TAG,
                         "trigger pattern \"%s\" is invalid: %s",
-                        pattern->name ? pattern->name : "",
+                        trigger_pattern_name(pattern),
                         trigger_pattern_error_message(error));
 
     s_pattern = *pattern;
@@ -182,7 +182,7 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
     s_running = true;
 
     ESP_LOGI(TAG, "generating \"%s\" at %u rpm (%u ticks per step)",
-             pattern->name ? pattern->name : "", (unsigned)rpm,
+             trigger_pattern_name(pattern), (unsigned)rpm,
              (unsigned)s_step_period_ticks);
     return ESP_OK;
 }
