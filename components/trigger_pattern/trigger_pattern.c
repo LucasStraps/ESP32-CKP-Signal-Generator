@@ -129,8 +129,14 @@ uint32_t trigger_pattern_step_period_ticks(const trigger_pattern_t *pattern,
 uint32_t trigger_pattern_max_rpm(const trigger_pattern_t *pattern,
                                  uint32_t tick_hz, uint32_t min_step_ticks)
 {
-    (void)pattern;
-    (void)tick_hz;
-    (void)min_step_ticks;
-    return 0;
+    if (pattern->total_teeth <= 0 || min_step_ticks == 0) {
+        return UINT32_MAX;
+    }
+    /* Largest rpm with tick_hz * 30 / (rpm * N) >= min_step_ticks, i.e.
+     * rpm <= tick_hz * 30 / (N * min_step_ticks). Rounding down keeps the
+     * integer step period at or above the minimum. */
+    uint64_t numerator = (uint64_t)tick_hz * 30u;
+    uint64_t denominator = (uint64_t)pattern->total_teeth * min_step_ticks;
+    uint64_t rpm = numerator / denominator;
+    return rpm > UINT32_MAX ? UINT32_MAX : (uint32_t)rpm;
 }
