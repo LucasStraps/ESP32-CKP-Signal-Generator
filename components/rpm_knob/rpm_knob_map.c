@@ -38,6 +38,10 @@ uint32_t rpm_knob_map_update(rpm_knob_map_t *map, int raw)
     }
 
     uint32_t rpm = (uint32_t)((scaled + step / 2) / step) * RPM_KNOB_RPM_STEP;
+    if (rpm > map->max_rpm) {
+        /* Rounding up must not pass a maximum that is not a multiple of 10. */
+        rpm = map->max_rpm / RPM_KNOB_RPM_STEP * RPM_KNOB_RPM_STEP;
+    }
     if (rpm < RPM_KNOB_RPM_STEP) {
         rpm = RPM_KNOB_RPM_STEP;
     }

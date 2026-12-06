@@ -4,7 +4,9 @@
  *
  *  - The bottom ~2% of the knob travel is Stopped (0 rpm).
  *  - Above it the RPM rises linearly up to the maximum RPM at full travel,
- *    rounded to 10 rpm, never below 10 rpm.
+ *    rounded to 10 rpm, never below 10 rpm and never above the maximum
+ *    (a maximum that is not a multiple of 10 gives its multiple of 10
+ *    below at full travel).
  *  - Hysteresis keeps the RPM steady when the reading wobbles: a new RPM is
  *    taken only once the reading has moved a full 10 rpm away from the
  *    current one, and leaving Stopped needs a reading clearly above the
