@@ -1,0 +1,95 @@
+menu "CKP Signal Generator"
+
+    config CKP_GPIO
+        int "CKP output GPIO"
+        range 0 31
+        default 27
+        help
+            GPIO that outputs the CKP signal. Must be an output-capable GPIO
+            below 32 so CKP and CMP change in the same register write.
+            The default matches the published schematic.
+
+    config CMP_GPIO
+        int "CMP output GPIO"
+        range 0 31
+        default 25
+        help
+            GPIO that outputs the CMP signal. Must be an output-capable GPIO
+            below 32 and different from the CKP GPIO.
+            The default matches the published schematic.
+
+    config RPM_KNOB_ADC2_CHANNEL
+        int "RPM knob ADC2 channel"
+        range 0 9
+        default 0
+        help
+            ADC2 channel the RPM knob (potentiometer) is wired to. On the
+            ESP32, ADC2 channel 0 is GPIO 4, as in the published schematic.
+            ADC2 only works while Wi-Fi is off, which this firmware never
+            turns on.
+
+    config MAX_RPM
+        int "Maximum RPM"
+        range 100 25000
+        default 10000
+        help
+            Engine speed at full RPM knob travel. The bottom ~2% of the
+            travel is Stopped. RPMs whose half-tooth step would be under
+            20 us (e.g. above 25 000 rpm with 60 teeth) are clamped.
+
+    config BUTTON_UP_GPIO
+        int "Up button GPIO"
+        range 0 33
+        default 23
+        help
+            GPIO of the Operator panel's up button, wired to ground. The
+            internal pull-up is used, so GPIOs 34..39 (no pull-ups) are not
+            allowed. The default is the
+            v1 firmware's wiring, which differs from the schematic (rev 1.1);
+            see the README's button wiring note.
+
+    config BUTTON_DOWN_GPIO
+        int "Down button GPIO"
+        range 0 33
+        default 18
+        help
+            GPIO of the Operator panel's down button, wired to ground.
+            The default is the
+            v1 firmware's wiring, which differs from the schematic (rev 1.1);
+            see the README's button wiring note.
+
+    config BUTTON_CONFIRM_GPIO
+        int "Confirm button GPIO"
+        range 0 33
+        default 19
+        help
+            GPIO of the Operator panel's confirm button, wired to ground.
+            The default is the
+            v1 firmware's wiring, which differs from the schematic (rev 1.1);
+            see the README's button wiring note.
+
+    config LCD_SDA_GPIO
+        int "LCD I2C SDA GPIO"
+        range 0 33
+        default 21
+        help
+            SDA line of the LCD's I2C backpack.
+            The default matches the published schematic.
+
+    config LCD_SCL_GPIO
+        int "LCD I2C SCL GPIO"
+        range 0 33
+        default 22
+        help
+            SCL line of the LCD's I2C backpack.
+            The default matches the published schematic.
+
+    config LCD_I2C_ADDRESS
+        hex "LCD I2C address"
+        range 0x08 0x77
+        default 0x27
+        help
+            7-bit I2C address of the LCD's PCF8574 backpack. 0x27 is the
+            most common; backpacks with a PCF8574A usually answer at 0x3F.
+
+endmenu

@@ -1,0 +1,53 @@
+name: Release
+
+# Runs only when the maintainer pushes a version tag. Nothing here creates a
+# tag; the tag push is the maintainer's decision to release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    name: Build merged binary (esp32)
+    runs-on: ubuntu-latest
+    # Same pinned image as the CI firmware job.
+    container: espressif/idf:v5.3.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build merged binary
+        shell: bash
+        run: bash tools/build-merged-binary.sh "build/merged/ESP32-CKP-Signal-Generator-${GITHUB_REF_NAME}.bin"
+      - name: Check merged binary
+        shell: bash
+        run: bash tools/check-merged-binary.sh "build/merged/ESP32-CKP-Signal-Generator-${GITHUB_REF_NAME}.bin"
+      - name: Upload merged binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-merged
+          path: build/merged/*.bin
+          if-no-files-found: error
+
+  release:
+    name: Attach binary to the GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-merged
+          path: dist
+      - name: Create release for the tag (if missing) and attach the binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" \
+              --notes "Merged firmware binary for ESP32; flash at offset 0x0:
+          esptool.py --chip esp32 write_flash 0x0 ESP32-CKP-Signal-Generator-$TAG.bin"
+          fi
+          gh release upload "$TAG" dist/*.bin --clobber

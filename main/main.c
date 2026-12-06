@@ -1,197 +1,149 @@
-#include <driver/gpio.h>
-#include <esp_adc/adc_oneshot.h>
-#include <rom/ets_sys.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#include <stdio.h>
+/*
+ * ESP32 CKP Signal Generator.
+ *
+ * The operator flow, in one loop and with no extra tasks:
+ *   choose a trigger pattern on the Operator panel
+ *   -> generate it, the RPM following the RPM knob
+ *   -> any button press stops the outputs and goes back to the menu.
+ *
+ * At boot every trigger pattern in the catalogue is validated; invalid ones
+ * are logged with their name and the reason, and left out of the menu.
+ * Nothing is saved: the generator always boots into the menu.
+ */
+#include <stdlib.h>
+
+#include "esp_err.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "operator_panel.h"
+#include "rpm_knob.h"
 #include "sdkconfig.h"
-#include "HD44780.h"
-#include "menu.h"
+#include "signal_generator.h"
+#include "trigger_pattern.h"
+#include "trigger_pattern_catalogue.h"
 
-#define RPM_GPIO ADC_CHANNEL_0
-#define CKP_GPIO GPIO_NUM_27
-#define CMP_GPIO GPIO_NUM_25
-#define LCD_SDL GPIO_NUM_21
-#define LCD_SCL GPIO_NUM_22
+/* How often the RPM knob is read and the running screen refreshed while
+ * generating. Both are multiples of the button period, which paces the loop. */
+#define RPM_KNOB_PERIOD_MS 50
+#define RUNNING_SCREEN_PERIOD_MS 300
 
-// Custom Settings
-int minRPM = 600;
-int maxRPM = 10000;
-int delayToUpdateRPM = 300; // Delay to update RPM in ms
+_Static_assert(CONFIG_CKP_GPIO < 32 && CONFIG_CMP_GPIO < 32,
+               "CKP and CMP must be below GPIO 32 (one register write)");
+_Static_assert(CONFIG_CKP_GPIO != CONFIG_CMP_GPIO,
+               "CKP and CMP must be different GPIOs");
+_Static_assert(RPM_KNOB_PERIOD_MS % OPERATOR_PANEL_BUTTON_PERIOD_MS == 0 &&
+                   RUNNING_SCREEN_PERIOD_MS % OPERATOR_PANEL_BUTTON_PERIOD_MS == 0,
+               "periods must be multiples of the button period");
 
-synchronism syncTable[] = {
-    {"VW 60-2", 60, 2, {14, 19, 27, 49, 57, 79, 104, 110}, 8},
-    {"Fire 60-2", 60, 2, {8, 30, 38, 59, 68, 99}, 6},
-    {"Sync Test", 100, 4, {50, 51}, 2},
-    {"", 0, 0, {0}, 0} // end indicator
-};
+static const char *TAG = "main";
 
-int selectedSync = 0;
-int rpm = 600;
-char displayMessage[16];
-bool generatingSignal;
+/* The valid trigger patterns, in catalogue order, and their menu names. */
+static const trigger_pattern_t **s_patterns;
+static const char **s_names;
 
-long map(long x, long in_min, long in_max, long out_min, long out_max);
-
-void updateRPM (void* pvParameter);
-void displayRPM (void* pvParameter);
-void generateSignal (void* pvParameter);
-void startUpdateRPM();
-void startDisplayRPM();
-void startGenerateSignal();
-void startCheckForRestart();
-
-extern void app_main() {
-    // Init GPIO of output signal
-    gpio_set_direction(CKP_GPIO, GPIO_MODE_OUTPUT);
-    gpio_set_direction(CMP_GPIO, GPIO_MODE_OUTPUT);
-    
-    //Init LCD display
-    LCD_init(0x27, LCD_SDL, LCD_SCL, 16, 2);
-    LCD_clearScreen();
-
-    // Display menu and start tasks
-    syncSelectMenu();
-    generatingSignal = true;
-    startUpdateRPM();
-    startDisplayRPM();
-    startGenerateSignal();
-    startCheckForRestart();
-}
-
-void updateRPM (void* pvParameter) {
-    printf("UpdateRPM started\n");
-    int rpmPotValue = 0;
-    adc_oneshot_unit_handle_t rpmPotHandle;
-    adc_oneshot_unit_init_cfg_t rpmPotInitConfig = {.unit_id = ADC_UNIT_2};
-    ESP_ERROR_CHECK(adc_oneshot_new_unit(&rpmPotInitConfig, &rpmPotHandle));
-
-    adc_oneshot_chan_cfg_t rpmPotChanConfig = {.bitwidth = ADC_BITWIDTH_12, .atten = ADC_ATTEN_DB_12};
-    ESP_ERROR_CHECK(adc_oneshot_config_channel(rpmPotHandle, RPM_GPIO , &rpmPotChanConfig));
-
-    while (generatingSignal) {
-        ESP_ERROR_CHECK(adc_oneshot_read(rpmPotHandle, RPM_GPIO, &rpmPotValue));
-        rpm = map(rpmPotValue, 0, 4095, minRPM, maxRPM);
-        vTaskDelay(pdMS_TO_TICKS(delayToUpdateRPM));
+/* Validates the catalogue, logging every invalid entry, and keeps the valid
+ * ones for the menu. Returns how many are valid. */
+static int collect_valid_trigger_patterns(void)
+{
+    s_patterns = calloc(trigger_pattern_catalogue_count, sizeof(*s_patterns));
+    s_names = calloc(trigger_pattern_catalogue_count, sizeof(*s_names));
+    if (s_patterns == NULL || s_names == NULL) {
+        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
-    printf("updateRPM task ending\n");
-    vTaskDelete(NULL);
-}
 
-void displayRPM (void* pvParameter) {
-    printf("display RPM Started\n");
-    while (generatingSignal) {
-        LCD_home();
-        snprintf(displayMessage, sizeof(displayMessage), "RPM: %d       ", rpm);
-        LCD_writeStr(displayMessage);
-        vTaskDelay(pdMS_TO_TICKS(delayToUpdateRPM));
+    int count = 0;
+    for (int i = 0; i < trigger_pattern_catalogue_count; i++) {
+        const trigger_pattern_t *pattern = &trigger_pattern_catalogue[i];
+        const trigger_pattern_error_t error = trigger_pattern_validate(pattern);
+        if (error != TRIGGER_PATTERN_OK) {
+            ESP_LOGE(TAG, "trigger pattern \"%s\" rejected: %s", trigger_pattern_name(pattern),
+                     trigger_pattern_error_message(error));
+            continue;
+        }
+        ESP_LOGI(TAG, "trigger pattern \"%s\" ok", trigger_pattern_name(pattern));
+        s_patterns[count] = pattern;
+        s_names[count] = trigger_pattern_name(pattern);
+        count++;
     }
-    printf("displayRPM task ending\n");
-    vTaskDelete(NULL);
+    return count;
 }
 
-void generateSignal (void* pvParameter) {
-    printf("Started signal\n");
-    synchronism sync = syncTable[selectedSync];
-    int currentTooth = 0;
-    int cmpState = 0;
+/* Reads the RPM knob and passes a changed RPM to the signal generator.
+ * Returns the knob RPM now asked for; the RPM actually generated (after the
+ * trigger pattern's RPM limit) is signal_generator_rpm(). */
+static uint32_t follow_rpm_knob(uint32_t rpm)
+{
+    uint32_t knob_rpm;
+    if (rpm_knob_read(&knob_rpm) != ESP_OK || knob_rpm == rpm) {
+        return rpm; /* a failed read keeps the current RPM; it is already logged */
+    }
+    ESP_ERROR_CHECK(signal_generator_set_rpm(knob_rpm));
+    if (knob_rpm == 0) {
+        ESP_LOGI(TAG, "Stopped");
+    } else if (rpm == 0) {
+        ESP_LOGI(TAG, "resuming at %u rpm", (unsigned)signal_generator_rpm());
+    }
+    return knob_rpm;
+}
 
-    while (generatingSignal) {
-        int oneMinuteinUs = 60000000;
-        int period = oneMinuteinUs / (rpm * sync.totalTeeth);  // Calculates the period of one tooth in µs
-        int realTeeth = sync.totalTeeth - sync.totalMissingTeeth;
+/* Generates the trigger pattern until any button is pressed, then drives
+ * both outputs low. */
+static void generate_until_button_pressed(int index)
+{
+    uint32_t rpm;
+    if (rpm_knob_read(&rpm) != ESP_OK) {
+        rpm = 0; /* start Stopped; the next read sets the RPM */
+    }
+    ESP_ERROR_CHECK(signal_generator_start(s_patterns[index], rpm));
+    operator_panel_show_running_screen(s_names[index], signal_generator_rpm());
 
-        for (int ckpTooth = 0; ckpTooth < sync.totalTeeth; ckpTooth++) {
-            currentTooth++;
-
-            // Checks if the currentTooth is the cmp and change its state
-            for (int i = 0; i < sync.cmpCount; i++) {
-                if (currentTooth == sync.cmpTeeth[i]) {
-                    cmpState = !cmpState;
-                    gpio_set_level(CMP_GPIO, cmpState);
-                }
-            }
-
-            // Generate 1 tooth of the CKP signal
-            if (ckpTooth < realTeeth) {
-                gpio_set_level(CKP_GPIO, 1);
-                ets_delay_us(period / 2);
-                gpio_set_level(CKP_GPIO, 0);
-                ets_delay_us(period / 2);
-            }
-            else {
-                ets_delay_us(period);
-            }
-            
-            // Reset the counter of the currentTooth every 2 cycle of the CKP signal
-            if (currentTooth >= sync.totalTeeth * 2){
-                currentTooth = 0;
-            }
+    int ms_since_knob = 0;
+    int ms_since_screen = 0;
+    TickType_t last_wake = xTaskGetTickCount();
+    while (!operator_panel_button_pressed()) {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(OPERATOR_PANEL_BUTTON_PERIOD_MS));
+        ms_since_knob += OPERATOR_PANEL_BUTTON_PERIOD_MS;
+        ms_since_screen += OPERATOR_PANEL_BUTTON_PERIOD_MS;
+        if (ms_since_knob >= RPM_KNOB_PERIOD_MS) {
+            ms_since_knob = 0;
+            rpm = follow_rpm_knob(rpm);
+        }
+        if (ms_since_screen >= RUNNING_SCREEN_PERIOD_MS) {
+            ms_since_screen = 0;
+            operator_panel_show_running_screen(s_names[index], signal_generator_rpm());
         }
     }
-    printf("generateSignal task ending\n");
-    vTaskDelete(NULL);
+
+    ESP_ERROR_CHECK(signal_generator_stop());
+    ESP_LOGI(TAG, "outputs stopped; back to the menu");
 }
-void checkForRestart(void* pvParameter) {
-    printf("Restart check task started\n");
-    while (generatingSignal) {
-        if (readButton(BUTTON_CONFIRM) || readButton(BUTTON_UP) || readButton(BUTTON_DOWN)) {
-            printf("Button pressed, restarting device...\n");
-            generatingSignal = false;
-            vTaskDelay(pdMS_TO_TICKS(250)); 
-            printf("Restarting device...\n");
-            esp_restart(); 
-        }
-        vTaskDelay(pdMS_TO_TICKS(250)); 
+
+void app_main(void)
+{
+    const operator_panel_config_t panel = {
+        .up_gpio = CONFIG_BUTTON_UP_GPIO,
+        .down_gpio = CONFIG_BUTTON_DOWN_GPIO,
+        .confirm_gpio = CONFIG_BUTTON_CONFIRM_GPIO,
+        .lcd = {
+            .sda_gpio = CONFIG_LCD_SDA_GPIO,
+            .scl_gpio = CONFIG_LCD_SCL_GPIO,
+            .i2c_address = CONFIG_LCD_I2C_ADDRESS,
+        },
+    };
+    ESP_ERROR_CHECK(signal_generator_init(CONFIG_CKP_GPIO, CONFIG_CMP_GPIO));
+    ESP_ERROR_CHECK(operator_panel_init(&panel));
+    ESP_ERROR_CHECK(rpm_knob_init(CONFIG_RPM_KNOB_ADC2_CHANNEL, CONFIG_MAX_RPM));
+
+    const int count = collect_valid_trigger_patterns();
+    if (count == 0) {
+        ESP_LOGE(TAG, "no valid trigger pattern; outputs stay low");
+        operator_panel_show_message("No valid trigger", "pattern; see log");
+        return;
     }
-}
-long map(long x, long in_min, long in_max, long out_min, long out_max) {
-    return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;
-}
 
-void startUpdateRPM () {
-    xTaskCreatePinnedToCore (
-        updateRPM,     // Function to implement the task
-        "updateRPM",   // Name of the task
-        1024,      // Stack size in bytes
-        NULL,      // Task input parameter
-        5,         // Priority of the task
-        NULL,      // Task handle.
-        1          // Core where the task should run
-    );
-}
-
-void startDisplayRPM () {
-    xTaskCreatePinnedToCore (
-        displayRPM,     // Function to implement the task
-        "displayRPM",   // Name of the task
-        2048,      // Stack size in bytes
-        NULL,      // Task input parameter
-        5,         // Priority of the task
-        NULL,      // Task handle.
-        1          // Core where the task should run
-    );
-}
-
-void startGenerateSignal () {
-    xTaskCreatePinnedToCore (
-        generateSignal,     // Function to implement the task
-        "generateSignal",   // Name of the task
-        2048,      // Stack size in bytes
-        NULL,      // Task input parameter
-        5,         // Priority of the task
-        NULL,      // Task handle.
-        0          // Core where the task should run
-    );
-}
-void startCheckForRestart() {
-    xTaskCreatePinnedToCore (
-        checkForRestart,     // Function to implement the task
-        "checkForRestart",   // Name of the task
-        2048,      // Stack size in bytes
-        NULL,      // Task input parameter
-        5,         // Priority of the task
-        NULL,      // Task handle.
-        1          // Core where the task should run
-    );
+    for (;;) {
+        const int chosen = operator_panel_choose_trigger_pattern(s_names, count);
+        generate_until_button_pressed(chosen);
+    }
 }
