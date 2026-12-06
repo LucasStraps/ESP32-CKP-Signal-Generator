@@ -12,11 +12,23 @@
 
 #define ALARM_INTERRUPT_PRIORITY 3
 
+/* Shortest step the interrupt is trusted to time: 20 us. Faster RPMs are
+ * clamped. */
+#define MIN_STEP_TICKS (SIGNAL_GENERATOR_TICK_HZ / 50000u)
+
+/* While Stopped the interrupt still fires every 1 ms to notice a new RPM,
+ * so resuming takes at most 1 ms. */
+#define STOPPED_POLL_TICKS (SIGNAL_GENERATOR_TICK_HZ / 1000u)
+
+/* Delay from start to the first step, so the first alarm is in the future. */
+#define FIRST_ALARM_TICKS 10u
+
 static const char *TAG = "signal_generator";
 
 static gptimer_handle_t s_timer;
 static bool s_running;
 static trigger_pattern_t s_pattern; /* copy: only total teeth is used */
+static uint32_t s_rpm;
 
 /* GPIO_OUT_REG bits of CKP and CMP together, and the bits to set for each
  * step byte (indexed by TRIGGER_STEP_CKP | TRIGGER_STEP_CMP). */
@@ -24,10 +36,12 @@ static uint32_t s_output_mask;
 static uint32_t s_step_outputs[4];
 
 /* Read by the alarm interrupt. Steps and step count only change while the
- * timer is stopped; the step period is one word, written atomically. */
+ * timer is stopped; the step period is one word, written atomically, and
+ * 0 means Stopped. */
 static uint8_t s_steps[TRIGGER_PATTERN_MAX_STEPS];
 static int s_step_count;
 static int s_next_step;
+static uint8_t s_held_cmp; /* CMP level of the last step output */
 static volatile uint32_t s_step_period_ticks;
 
 /*
@@ -45,25 +59,43 @@ static void IRAM_ATTR write_outputs(uint8_t step)
 }
 
 /* Fires at the start of each step: output it, then schedule the next one
- * relative to this alarm, not to "now", so interrupt latency never adds up. */
+ * relative to this alarm, not to "now", so interrupt latency never adds up.
+ * While Stopped it holds the engine cycle at the next step instead: CKP low,
+ * CMP held, and checks again after STOPPED_POLL_TICKS. */
 static bool IRAM_ATTR on_alarm(gptimer_handle_t timer,
                                const gptimer_alarm_event_data_t *edata,
                                void *user_ctx)
 {
     (void)user_ctx;
-    write_outputs(s_steps[s_next_step]);
-    if (++s_next_step >= s_step_count) {
-        s_next_step = 0;
+    const uint32_t period = s_step_period_ticks;
+    if (period == 0) {
+        write_outputs(s_held_cmp);
+    } else {
+        const uint8_t step = s_steps[s_next_step];
+        write_outputs(step);
+        s_held_cmp = step & TRIGGER_STEP_CMP;
+        if (++s_next_step >= s_step_count) {
+            s_next_step = 0;
+        }
     }
     const gptimer_alarm_config_t next_alarm = {
-        .alarm_count = edata->alarm_value + s_step_period_ticks,
+        .alarm_count = edata->alarm_value + (period ? period : STOPPED_POLL_TICKS),
     };
     gptimer_set_alarm_action(timer, &next_alarm);
     return false;
 }
 
+/* Step period for the RPM (0 = Stopped). RPMs whose step would be shorter
+ * than MIN_STEP_TICKS are clamped and logged. */
 static uint32_t step_period_ticks(const trigger_pattern_t *pattern, uint32_t rpm)
 {
+    const uint32_t max_rpm =
+        trigger_pattern_max_rpm(pattern, SIGNAL_GENERATOR_TICK_HZ, MIN_STEP_TICKS);
+    if (rpm > max_rpm) {
+        ESP_LOGW(TAG, "%u rpm is too fast for \"%s\" (step under 20 us); clamped to %u rpm",
+                 (unsigned)rpm, pattern->name ? pattern->name : "", (unsigned)max_rpm);
+        rpm = max_rpm;
+    }
     return trigger_pattern_step_period_ticks(pattern, rpm, SIGNAL_GENERATOR_TICK_HZ);
 }
 
@@ -121,8 +153,6 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
 {
     ESP_RETURN_ON_FALSE(s_timer != NULL, ESP_ERR_INVALID_STATE, TAG, "not initialised");
     ESP_RETURN_ON_FALSE(pattern != NULL, ESP_ERR_INVALID_ARG, TAG, "no trigger pattern");
-    /* Stopped (0 rpm) is not supported yet. */
-    ESP_RETURN_ON_FALSE(rpm > 0, ESP_ERR_INVALID_ARG, TAG, "RPM must be above 0");
 
     if (s_running) {
         ESP_RETURN_ON_ERROR(signal_generator_stop(), TAG, "stop failed");
@@ -135,14 +165,17 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
                         trigger_pattern_error_message(error));
 
     s_pattern = *pattern;
+    s_rpm = rpm;
     s_step_count = trigger_pattern_step_count(pattern);
     s_step_period_ticks = step_period_ticks(pattern, rpm);
 
-    /* Step 0 starts now; the first alarm starts step 1. */
-    write_outputs(s_steps[0]);
-    s_next_step = 1 % s_step_count;
+    /* The engine cycle starts at step 0 (CKP and CMP low until then); the
+     * first alarm outputs it, or holds there if Stopped. */
+    s_next_step = 0;
+    s_held_cmp = 0;
+    write_outputs(0);
     ESP_RETURN_ON_ERROR(gptimer_set_raw_count(s_timer, 0), TAG, "set count failed");
-    const gptimer_alarm_config_t first_alarm = {.alarm_count = s_step_period_ticks};
+    const gptimer_alarm_config_t first_alarm = {.alarm_count = FIRST_ALARM_TICKS};
     ESP_RETURN_ON_ERROR(gptimer_set_alarm_action(s_timer, &first_alarm), TAG,
                         "set alarm failed");
     ESP_RETURN_ON_ERROR(gptimer_start(s_timer), TAG, "GPTimer start failed");
@@ -157,8 +190,10 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
 esp_err_t signal_generator_set_rpm(uint32_t rpm)
 {
     ESP_RETURN_ON_FALSE(s_running, ESP_ERR_INVALID_STATE, TAG, "not running");
-    /* Stopped (0 rpm) is not supported yet. */
-    ESP_RETURN_ON_FALSE(rpm > 0, ESP_ERR_INVALID_ARG, TAG, "RPM must be above 0");
+    if (rpm == s_rpm) {
+        return ESP_OK;
+    }
+    s_rpm = rpm;
     s_step_period_ticks = step_period_ticks(&s_pattern, rpm);
     return ESP_OK;
 }

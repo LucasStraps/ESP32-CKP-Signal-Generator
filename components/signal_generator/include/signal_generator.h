@@ -6,6 +6,10 @@
  * and CMP in a single register write and schedules the next alarm from the
  * previous alarm value, so timing error never accumulates. See ADR 0001.
  *
+ * RPM 0 is Stopped: the engine cycle holds at the current step with CKP low
+ * and CMP at its last level, and a non-zero RPM resumes from that step.
+ * RPMs whose step would be shorter than 20 us are clamped and logged.
+ *
  * Call from one task only; not thread-safe.
  */
 #ifndef SIGNAL_GENERATOR_H
@@ -27,16 +31,18 @@
 esp_err_t signal_generator_init(int ckp_gpio, int cmp_gpio);
 
 /*
- * Starts generating the trigger pattern at the given RPM from the start of
- * the engine cycle (tooth position 1, CMP low). If already running, the
- * previous trigger pattern is stopped first. The trigger pattern must be
- * valid; it is copied into the step table, so the caller's copy may go away.
+ * Starts generating the trigger pattern at the given RPM (0 = Stopped) from
+ * the start of the engine cycle (tooth position 1, CMP low). If already
+ * running, the previous trigger pattern is stopped first. The trigger
+ * pattern must be valid; it is copied into the step table, so the caller's
+ * copy may go away.
  */
 esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm);
 
 /*
- * Changes the RPM while running. Takes effect from the next step: the
- * sequence of tooth positions is never interrupted.
+ * Changes the RPM while running (0 = Stopped). Takes effect from the next
+ * step: the sequence of tooth positions is never interrupted. Setting the
+ * same RPM again does nothing.
  */
 esp_err_t signal_generator_set_rpm(uint32_t rpm);
 
