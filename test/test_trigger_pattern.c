@@ -2,22 +2,191 @@
  * PC tests for the trigger pattern module, through its public interface.
  */
 #include <stdint.h>
+#include <string.h>
 
 #include "test_harness.h"
 #include "trigger_pattern.h"
 
 #define TIMER_10_MHZ 10000000u
 
-static const trigger_pattern_t sixty_minus_two = {"60-2", 60, 2, {1, 2}, 2};
+/* Built-in trigger patterns, same tooth and CMP data as v1. */
+static const trigger_pattern_t vw_ea111 = {
+    "VW EA111 60-2", 60, 2, {14, 19, 27, 49, 57, 79, 104, 110}, 8};
+static const trigger_pattern_t fiat_fire = {
+    "Fiat Fire 60-2", 60, 2, {8, 30, 38, 59, 68, 99}, 6};
+
+/* ---- Validation ---------------------------------------------------------- */
+
+static void check_rejected(const trigger_pattern_t *pattern,
+                           trigger_pattern_error_t expected)
+{
+    trigger_pattern_error_t actual = trigger_pattern_validate(pattern);
+    CHECK_EQ_INT(expected, actual);
+    const char *message = trigger_pattern_error_message(actual);
+    CHECK(message != NULL && strlen(message) > 0);
+}
+
+static void test_vw_ea111_is_valid(void)
+{
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(&vw_ea111));
+}
+
+static void test_fiat_fire_is_valid(void)
+{
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(&fiat_fire));
+}
+
+static void test_pattern_with_no_cmp_edges_is_valid(void)
+{
+    const trigger_pattern_t crank_only = {"Crank only", 36, 1, {0}, 0};
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(&crank_only));
+}
+
+static void test_limits_250_teeth_and_16_cmp_edges_are_valid(void)
+{
+    const trigger_pattern_t big = {
+        "Big", 250, 249,
+        {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 500}, 16};
+    CHECK_EQ_INT(TRIGGER_PATTERN_OK, trigger_pattern_validate(&big));
+}
+
+static void test_zero_teeth_is_rejected(void)
+{
+    const trigger_pattern_t p = {"No teeth", 0, 0, {0}, 0};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_TOTAL_TEETH);
+}
+
+static void test_more_than_250_teeth_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Too many teeth", 251, 2, {1, 2}, 2};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_TOTAL_TEETH);
+}
+
+static void test_missing_teeth_equal_to_total_teeth_is_rejected(void)
+{
+    const trigger_pattern_t p = {"All missing", 4, 4, {1, 2}, 2};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_MISSING_TEETH);
+}
+
+static void test_more_than_16_cmp_edges_is_rejected(void)
+{
+    const trigger_pattern_t p = {
+        "Too many edges", 60, 2,
+        {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, 18};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_TOO_MANY_CMP_EDGES);
+}
+
+static void test_cmp_edge_count_larger_than_list_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Count too big", 60, 2, {14, 19}, 4};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_CMP_EDGE_COUNT);
+}
+
+static void test_cmp_edge_count_smaller_than_list_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Count too small", 60, 2, {14, 19, 27, 49}, 2};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_CMP_EDGE_COUNT);
+}
+
+static void test_odd_cmp_edge_count_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Odd edges", 60, 2, {14, 19, 27}, 3};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_ODD_CMP_EDGE_COUNT);
+}
+
+static void test_cmp_edge_beyond_2n_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Edge past cycle", 60, 2, {14, 121}, 2};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_CMP_EDGE_OUT_OF_RANGE);
+}
+
+static void test_negative_cmp_edge_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Negative edge", 60, 2, {-3, 19}, 2};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_CMP_EDGE_OUT_OF_RANGE);
+}
+
+static void test_repeated_cmp_edge_is_rejected(void)
+{
+    const trigger_pattern_t p = {"Repeated edge", 60, 2, {14, 19, 27, 14}, 4};
+    check_rejected(&p, TRIGGER_PATTERN_ERR_CMP_EDGE_REPEATED);
+}
+
+static void test_each_validation_result_has_its_own_message(void)
+{
+    const trigger_pattern_error_t all[] = {
+        TRIGGER_PATTERN_OK,
+        TRIGGER_PATTERN_ERR_TOTAL_TEETH,
+        TRIGGER_PATTERN_ERR_MISSING_TEETH,
+        TRIGGER_PATTERN_ERR_TOO_MANY_CMP_EDGES,
+        TRIGGER_PATTERN_ERR_CMP_EDGE_COUNT,
+        TRIGGER_PATTERN_ERR_ODD_CMP_EDGE_COUNT,
+        TRIGGER_PATTERN_ERR_CMP_EDGE_OUT_OF_RANGE,
+        TRIGGER_PATTERN_ERR_CMP_EDGE_REPEATED,
+    };
+    const size_t n = sizeof all / sizeof all[0];
+    for (size_t i = 0; i < n; i++) {
+        const char *a = trigger_pattern_error_message(all[i]);
+        CHECK(a != NULL && strlen(a) > 0);
+        for (size_t j = i + 1; j < n; j++) {
+            CHECK(strcmp(a, trigger_pattern_error_message(all[j])) != 0);
+        }
+    }
+}
+
+/* ---- Step period ------------------------------------------------------- */
 
 static void test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks(void)
 {
-    CHECK_EQ_INT(5000, trigger_pattern_step_period_ticks(&sixty_minus_two, 1000,
+    CHECK_EQ_INT(5000, trigger_pattern_step_period_ticks(&vw_ea111, 1000,
                                                          TIMER_10_MHZ));
+}
+
+static void test_step_period_at_extremes_does_not_overflow(void)
+{
+    const trigger_pattern_t one_tooth = {"1-0", 1, 0, {0}, 0};
+    const trigger_pattern_t max_teeth = {"250-1", 250, 1, {0}, 0};
+
+    /* Slowest: 1 tooth at 1 rpm, 30 s per step. */
+    CHECK_EQ_INT(300000000u,
+                 trigger_pattern_step_period_ticks(&one_tooth, 1, TIMER_10_MHZ));
+    /* Fastest useful: 250 teeth at 10 000 rpm, 12 us per step. */
+    CHECK_EQ_INT(120, trigger_pattern_step_period_ticks(&max_teeth, 10000,
+                                                        TIMER_10_MHZ));
+    /* Huge RPM: period rounds down to 0, no wrap-around. */
+    CHECK_EQ_INT(0, trigger_pattern_step_period_ticks(&max_teeth, UINT32_MAX,
+                                                      TIMER_10_MHZ));
+    /* Huge timer frequency: result does not fit in 32 bits, saturates. */
+    CHECK_EQ_INT(UINT32_MAX,
+                 trigger_pattern_step_period_ticks(&one_tooth, 1, UINT32_MAX));
+}
+
+static void test_step_period_is_zero_when_stopped(void)
+{
+    CHECK_EQ_INT(0, trigger_pattern_step_period_ticks(&vw_ea111, 0,
+                                                      TIMER_10_MHZ));
 }
 
 int main(void)
 {
+    RUN_TEST(test_vw_ea111_is_valid);
+    RUN_TEST(test_fiat_fire_is_valid);
+    RUN_TEST(test_pattern_with_no_cmp_edges_is_valid);
+    RUN_TEST(test_limits_250_teeth_and_16_cmp_edges_are_valid);
+    RUN_TEST(test_zero_teeth_is_rejected);
+    RUN_TEST(test_more_than_250_teeth_is_rejected);
+    RUN_TEST(test_missing_teeth_equal_to_total_teeth_is_rejected);
+    RUN_TEST(test_more_than_16_cmp_edges_is_rejected);
+    RUN_TEST(test_cmp_edge_count_larger_than_list_is_rejected);
+    RUN_TEST(test_cmp_edge_count_smaller_than_list_is_rejected);
+    RUN_TEST(test_odd_cmp_edge_count_is_rejected);
+    RUN_TEST(test_cmp_edge_beyond_2n_is_rejected);
+    RUN_TEST(test_negative_cmp_edge_is_rejected);
+    RUN_TEST(test_repeated_cmp_edge_is_rejected);
+    RUN_TEST(test_each_validation_result_has_its_own_message);
+
     RUN_TEST(test_60_teeth_at_1000_rpm_with_10_mhz_timer_gives_5000_ticks);
+    RUN_TEST(test_step_period_at_extremes_does_not_overflow);
+    RUN_TEST(test_step_period_is_zero_when_stopped);
     return TEST_SUMMARY();
 }

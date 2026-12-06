@@ -1,5 +1,17 @@
 #include "trigger_pattern.h"
 
+trigger_pattern_error_t trigger_pattern_validate(const trigger_pattern_t *pattern)
+{
+    (void)pattern;
+    return TRIGGER_PATTERN_OK;
+}
+
+const char *trigger_pattern_error_message(trigger_pattern_error_t error)
+{
+    (void)error;
+    return "";
+}
+
 uint32_t trigger_pattern_step_period_ticks(const trigger_pattern_t *pattern,
                                            uint32_t rpm, uint32_t tick_hz)
 {
