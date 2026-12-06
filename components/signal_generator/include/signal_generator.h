@@ -8,7 +8,9 @@
  *
  * RPM 0 is Stopped: the engine cycle holds at the current step with CKP low
  * and CMP at its last level, and a non-zero RPM resumes from that step.
- * RPMs whose step would be shorter than 20 us are clamped and logged.
+ * RPMs whose step would be shorter than 20 us are clamped to the trigger
+ * pattern's RPM limit; signal_generator_rpm() tells the RPM actually
+ * generated, and entering or leaving the clamp is logged once.
  *
  * Call from one task only, the one that called signal_generator_init(): the
  * alarm interrupt runs on that task's core, and start and stop refuse to run
@@ -47,6 +49,12 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
  * same RPM again does nothing.
  */
 esp_err_t signal_generator_set_rpm(uint32_t rpm);
+
+/*
+ * RPM actually generated: the RPM last asked for, clamped to the trigger
+ * pattern's RPM limit. 0 when Stopped or not running.
+ */
+uint32_t signal_generator_rpm(void);
 
 /* Stops generating and drives both CKP and CMP low. */
 esp_err_t signal_generator_stop(void);

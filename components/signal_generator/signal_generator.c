@@ -40,7 +40,9 @@ static bool s_running;
 static trigger_pattern_t s_pattern;
 static char s_pattern_name[PATTERN_NAME_MAX];
 
-static uint32_t s_rpm;
+static uint32_t s_rpm;           /* RPM asked for (0 = Stopped) */
+static uint32_t s_generated_rpm; /* s_rpm after the RPM limit */
+static bool s_clamped;           /* s_rpm is above the RPM limit */
 
 /* GPIO_OUT_REG bits of CKP and CMP together, and the bits to set for each
  * step byte (indexed by TRIGGER_STEP_CKP | TRIGGER_STEP_CMP). */
@@ -102,18 +104,27 @@ static bool IRAM_ATTR on_alarm(gptimer_handle_t timer,
     return false;
 }
 
-/* Step period for the RPM (0 = Stopped). RPMs whose step would be shorter
- * than MIN_STEP_TICKS are clamped and logged. */
-static uint32_t step_period_ticks(const trigger_pattern_t *pattern, uint32_t rpm)
+/* Makes the alarm interrupt generate s_pattern at the RPM (0 = Stopped).
+ * RPMs whose step would be shorter than MIN_STEP_TICKS are clamped to the
+ * RPM limit; entering and leaving the clamp is logged once each, not on
+ * every RPM change. */
+static void apply_rpm(uint32_t rpm)
 {
     const uint32_t max_rpm =
-        trigger_pattern_max_rpm(pattern, SIGNAL_GENERATOR_TICK_HZ, MIN_STEP_TICKS);
-    if (rpm > max_rpm) {
+        trigger_pattern_max_rpm(&s_pattern, SIGNAL_GENERATOR_TICK_HZ, MIN_STEP_TICKS);
+    const bool clamped = rpm > max_rpm;
+    if (clamped && !s_clamped) {
         ESP_LOGW(TAG, "%u rpm is too fast for \"%s\" (step under 20 us); clamped to %u rpm",
-                 (unsigned)rpm, trigger_pattern_name(pattern), (unsigned)max_rpm);
-        rpm = max_rpm;
+                 (unsigned)rpm, s_pattern.name, (unsigned)max_rpm);
+    } else if (!clamped && s_clamped) {
+        ESP_LOGI(TAG, "%u rpm is within the %u rpm limit; no longer clamped",
+                 (unsigned)rpm, (unsigned)max_rpm);
     }
-    return trigger_pattern_step_period_ticks(pattern, rpm, SIGNAL_GENERATOR_TICK_HZ);
+    s_clamped = clamped;
+    s_rpm = rpm;
+    s_generated_rpm = clamped ? max_rpm : rpm;
+    s_step_period_ticks = trigger_pattern_step_period_ticks(
+        &s_pattern, s_generated_rpm, SIGNAL_GENERATOR_TICK_HZ);
 }
 
 /* Start and stop touch what the alarm interrupt reads; see s_steps. */
@@ -196,9 +207,9 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
     snprintf(s_pattern_name, sizeof(s_pattern_name), "%s", trigger_pattern_name(pattern));
     s_pattern = *pattern;
     s_pattern.name = s_pattern_name;
-    s_rpm = rpm;
     s_step_count = trigger_pattern_step_count(&s_pattern);
-    s_step_period_ticks = step_period_ticks(&s_pattern, rpm);
+    s_clamped = false;
+    apply_rpm(rpm);
 
     /* The engine cycle starts at step 0 (CKP and CMP low until then); the
      * first alarm outputs it, or holds there if Stopped. */
@@ -213,7 +224,7 @@ esp_err_t signal_generator_start(const trigger_pattern_t *pattern, uint32_t rpm)
     s_running = true;
 
     ESP_LOGI(TAG, "generating \"%s\" at %u rpm (%u ticks per step)",
-             trigger_pattern_name(pattern), (unsigned)rpm,
+             s_pattern.name, (unsigned)s_generated_rpm,
              (unsigned)s_step_period_ticks);
     return ESP_OK;
 }
@@ -224,9 +235,13 @@ esp_err_t signal_generator_set_rpm(uint32_t rpm)
     if (rpm == s_rpm) {
         return ESP_OK;
     }
-    s_rpm = rpm;
-    s_step_period_ticks = step_period_ticks(&s_pattern, rpm);
+    apply_rpm(rpm);
     return ESP_OK;
+}
+
+uint32_t signal_generator_rpm(void)
+{
+    return s_running ? s_generated_rpm : 0;
 }
 
 esp_err_t signal_generator_stop(void)

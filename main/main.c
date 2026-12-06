@@ -70,19 +70,20 @@ static int collect_valid_trigger_patterns(void)
 }
 
 /* Reads the RPM knob and passes a changed RPM to the signal generator.
- * Returns the RPM now generated. */
+ * Returns the knob RPM now asked for; the RPM actually generated (after the
+ * trigger pattern's RPM limit) is signal_generator_rpm(). */
 static uint32_t follow_rpm_knob(uint32_t rpm)
 {
     uint32_t knob_rpm;
     if (rpm_knob_read(&knob_rpm) != ESP_OK || knob_rpm == rpm) {
         return rpm; /* a failed read keeps the current RPM; it is already logged */
     }
+    ESP_ERROR_CHECK(signal_generator_set_rpm(knob_rpm));
     if (knob_rpm == 0) {
         ESP_LOGI(TAG, "Stopped");
     } else if (rpm == 0) {
-        ESP_LOGI(TAG, "resuming at %u rpm", (unsigned)knob_rpm);
+        ESP_LOGI(TAG, "resuming at %u rpm", (unsigned)signal_generator_rpm());
     }
-    ESP_ERROR_CHECK(signal_generator_set_rpm(knob_rpm));
     return knob_rpm;
 }
 
@@ -95,7 +96,7 @@ static void generate_until_button_pressed(int index)
         rpm = 0; /* start Stopped; the next read sets the RPM */
     }
     ESP_ERROR_CHECK(signal_generator_start(s_patterns[index], rpm));
-    operator_panel_show_running_screen(s_names[index], rpm);
+    operator_panel_show_running_screen(s_names[index], signal_generator_rpm());
 
     int ms_since_knob = 0;
     int ms_since_screen = 0;
@@ -110,7 +111,7 @@ static void generate_until_button_pressed(int index)
         }
         if (ms_since_screen >= RUNNING_SCREEN_PERIOD_MS) {
             ms_since_screen = 0;
-            operator_panel_show_running_screen(s_names[index], rpm);
+            operator_panel_show_running_screen(s_names[index], signal_generator_rpm());
         }
     }
 
